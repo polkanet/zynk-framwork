@@ -1,8 +1,41 @@
 const std = @import("std");
 
+pub const Error = error{
+    UnsupportedScheme,
+    NotConnected,
+    DriverNotImplemented,
+};
+
+/// Compatibility wrapper around an allocating writer, so the query builders can
+/// append fragments and hand back an owned slice.
+const SqlBuffer = struct {
+    aw: std.Io.Writer.Allocating,
+
+    fn init(allocator: std.mem.Allocator) SqlBuffer {
+        return .{ .aw = .init(allocator) };
+    }
+
+    fn deinit(self: *SqlBuffer) void {
+        self.aw.deinit();
+    }
+
+    fn appendSlice(self: *SqlBuffer, text: []const u8) !void {
+        try self.aw.writer.writeAll(text);
+    }
+
+    fn writer(self: *SqlBuffer) *std.Io.Writer {
+        return &self.aw.writer;
+    }
+
+    fn toOwnedSlice(self: *SqlBuffer) ![]u8 {
+        return self.aw.toOwnedSlice();
+    }
+};
+
 pub const Database = struct {
     allocator: std.mem.Allocator,
     connection: Connection,
+    url: ?[]const u8 = null,
 
     pub const Connection = union(enum) {
         none: void,
@@ -19,24 +52,41 @@ pub const Database = struct {
     }
 
     pub fn deinit(self: *Database) void {
-        _ = self;
+        if (self.url) |url| self.allocator.free(url);
+        self.url = null;
     }
 
-    pub fn connect(self: *Database, url: []const u8) !void {
-        _ = url;
-        _ = self;
-        std.debug.print("Database connection not yet implemented\n", .{});
+    pub fn isConnected(self: *const Database) bool {
+        return self.url != null;
+    }
+
+    /// Records a connection URL. The SQL drivers themselves are not shipped
+    /// yet, so `query` and `exec` report `Error.DriverNotImplemented`.
+    pub fn connect(self: *Database, url: []const u8) Error!void {
+        const scheme = if (std.mem.indexOfScalar(u8, url, ':')) |i| url[0..i] else url;
+        self.connection = if (std.mem.eql(u8, scheme, "sqlite") or std.mem.eql(u8, scheme, "file"))
+            .{ .sqlite = {} }
+        else if (std.mem.eql(u8, scheme, "postgres") or std.mem.eql(u8, scheme, "postgresql"))
+            .{ .postgres = {} }
+        else if (std.mem.eql(u8, scheme, "mysql"))
+            .{ .mysql = {} }
+        else
+            return Error.UnsupportedScheme;
+
+        if (self.url) |old| self.allocator.free(old);
+        self.url = std.fmt.allocPrint(self.allocator, "{s}", .{url}) catch return Error.NotConnected;
     }
 
     pub fn query(self: *Database, sql: []const u8) !QueryResult {
-        _ = self;
         _ = sql;
-        return QueryResult{};
+        if (!self.isConnected()) return Error.NotConnected;
+        return Error.DriverNotImplemented;
     }
 
     pub fn exec(self: *Database, sql: []const u8) !void {
-        _ = self;
         _ = sql;
+        if (!self.isConnected()) return Error.NotConnected;
+        return Error.DriverNotImplemented;
     }
 };
 
@@ -55,9 +105,11 @@ pub const WhereClause = struct {
     value: []const u8,
 };
 
+pub const Direction = enum { asc, desc };
+
 pub const OrderByField = struct {
     column: []const u8,
-    direction: enum { asc, desc },
+    direction: Direction,
 };
 
 pub const SelectQuery = struct {
@@ -88,7 +140,7 @@ pub const SelectQuery = struct {
     }
 
     pub fn orderBy(self: *SelectQuery, column: []const u8, direction: []const u8) !void {
-        const dir: OrderByField.direction = if (std.ascii.eqlIgnoreCase(direction, "desc")) .desc else .asc;
+        const dir: Direction = if (std.ascii.eqlIgnoreCase(direction, "desc")) .desc else .asc;
         try self.order_by_fields.append(self.allocator, .{ .column = column, .direction = dir });
     }
 
@@ -97,7 +149,7 @@ pub const SelectQuery = struct {
     }
 
     pub fn build(self: *const SelectQuery) ![]const u8 {
-        var sql = std.ArrayList(u8).init(self.allocator);
+        var sql = SqlBuffer.init(self.allocator);
         defer sql.deinit();
         try sql.appendSlice("SELECT ");
         if (self.fields.len == 0) {
@@ -134,7 +186,7 @@ pub const SelectQuery = struct {
 
         if (self.limit_val) |l| {
             try sql.appendSlice(" LIMIT ");
-            try std.fmt.format(sql.writer(), "{d}", .{l});
+            try sql.writer().print("{d}", .{l});
         }
 
         return sql.toOwnedSlice();
@@ -173,7 +225,7 @@ pub const InsertQuery = struct {
     }
 
     pub fn build(self: *const InsertQuery) ![]const u8 {
-        var sql = std.ArrayList(u8).init(self.allocator);
+        var sql = SqlBuffer.init(self.allocator);
         defer sql.deinit();
         try sql.appendSlice("INSERT INTO ");
         try sql.appendSlice(self.table);
@@ -246,7 +298,7 @@ pub const UpdateQuery = struct {
     }
 
     pub fn build(self: *const UpdateQuery) ![]const u8 {
-        var sql = std.ArrayList(u8).init(self.allocator);
+        var sql = SqlBuffer.init(self.allocator);
         defer sql.deinit();
         try sql.appendSlice("UPDATE ");
         try sql.appendSlice(self.table);
@@ -305,7 +357,7 @@ pub const DeleteQuery = struct {
     }
 
     pub fn build(self: *const DeleteQuery) ![]const u8 {
-        var sql = std.ArrayList(u8).init(self.allocator);
+        var sql = SqlBuffer.init(self.allocator);
         defer sql.deinit();
         try sql.appendSlice("DELETE FROM ");
         try sql.appendSlice(self.table);

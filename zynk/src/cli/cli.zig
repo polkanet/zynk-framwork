@@ -131,7 +131,7 @@ pub fn createProject(allocator: std.mem.Allocator, name: []const u8) !void {
         \\
         \\    const run_cmd = b.addRunArtifact(exe);
         \\    run_cmd.step.dependOn(b.getInstallStep());
-        \\    if (b.args) |args| run_cmd.addArgs(args);
+        \\    run_cmd.addPassthruArgs();
         \\
         \\    const run_step = b.step("run", "Run the app");
         \\    run_step.dependOn(&run_cmd.step);
@@ -157,11 +157,11 @@ pub fn createProject(allocator: std.mem.Allocator, name: []const u8) !void {
         \\    var app = try zynk.App.init(allocator);
         \\    defer app.deinit();
         \\
-        \\    app.use(zynk.logger);
-        \\    app.use(zynk.cors);
+        \\    try app.use(zynk.logger);
+        \\    try app.use(try zynk.cors.init(allocator, .{}));
         \\
-        \\    app.get("/", index);
-        \\    app.get("/hello/:name", hello);
+        \\    try app.get("/", index);
+        \\    try app.get("/hello/:name", hello);
         \\
         \\    try app.listen(3000);
         \\}
@@ -172,7 +172,7 @@ pub fn createProject(allocator: std.mem.Allocator, name: []const u8) !void {
         \\
         \\fn hello(ctx: *zynk.Context) !void {
         \\    const name = ctx.param("name") orelse "World";
-        \\    try ctx.html("<h1>Hello, {s}!</h1>", .{name});
+        \\    try ctx.html(try std.fmt.allocPrint(ctx.allocator, "<h1>Hello, {s}!</h1>", .{name}));
         \\}
         \\
     ;
@@ -192,15 +192,36 @@ pub fn createProject(allocator: std.mem.Allocator, name: []const u8) !void {
 }
 
 pub fn runDev(allocator: std.mem.Allocator) !void {
-    _ = allocator;
     std.debug.print("Starting development server...\n", .{});
-    std.debug.print("(Not yet implemented - use 'zig build run' instead)\n", .{});
+    try runZig(allocator, &.{ "build", "run" });
 }
 
 pub fn runBuild(allocator: std.mem.Allocator) !void {
-    _ = allocator;
     std.debug.print("Building for production...\n", .{});
-    std.debug.print("(Not yet implemented - use 'zig build' instead)\n", .{});
+    try runZig(allocator, &.{ "build", "-Doptimize=ReleaseSafe" });
+}
+
+fn runZig(allocator: std.mem.Allocator, args: []const []const u8) !void {
+    var argv: std.ArrayList([]const u8) = .empty;
+    defer argv.deinit(allocator);
+
+    try argv.append(allocator, "zig");
+    try argv.appendSlice(allocator, args);
+
+    var child = std.process.Child.init(argv.items, allocator);
+    child.stdin_behavior = .Inherit;
+    child.stdout_behavior = .Inherit;
+    child.stderr_behavior = .Inherit;
+
+    const term = child.spawnAndWait() catch |err| {
+        std.debug.print("Could not run zig: {}\n", .{err});
+        return err;
+    };
+
+    switch (term) {
+        .Exited => |code| if (code != 0) return error.CommandFailed,
+        else => return error.CommandFailed,
+    }
 }
 
 pub fn generate(allocator: std.mem.Allocator, gen_type: []const u8, name: []const u8) !void {

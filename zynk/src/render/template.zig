@@ -37,6 +37,18 @@ pub fn load(self: *Engine, name: []const u8) ![]const u8 {
     return content;
 }
 
+pub const Var = struct { name: []const u8, value: []const u8 };
+
+/// Renders a template with extra values available to `{{ name }}`
+/// expressions, then removes them again.
+pub fn renderVars(self: *Engine, ctx: *Context, name: []const u8, vars: []const Var) !void {
+    for (vars) |var_| try ctx.setLocal(var_.name, var_.value);
+    defer for (vars) |var_| {
+        _ = ctx.locals.remove(var_.name);
+    };
+    try self.render(ctx, name);
+}
+
 pub fn render(self: *Engine, ctx: *Context, name: []const u8) !void {
     const source = try self.load(name);
     var result: std.ArrayList(u8) = .empty;
@@ -111,10 +123,42 @@ fn renderTemplate(self: *Engine, dest: *std.ArrayList(u8), source: []const u8, c
 }
 
 fn renderExpr(self: *Engine, dest: *std.ArrayList(u8), expr: []const u8, ctx: *Context) !void {
-    _ = self;
-    if (ctx.request.params.get(expr)) |v| { try dest.appendSlice(ctx.allocator, v); return; }
-    if (ctx.request.query.get(expr)) |v| { try dest.appendSlice(ctx.allocator, v); return; }
-    try dest.appendSlice(ctx.allocator, expr);
+    var name = std.mem.trim(u8, expr, " \t");
+    var raw = false;
+
+    // `{{ name | raw }}` opts out of escaping.
+    if (std.mem.endsWith(u8, name, "|raw")) {
+        raw = true;
+        name = std.mem.trim(u8, name[0 .. name.len - "|raw".len], " \t");
+    } else if (std.mem.endsWith(u8, name, "|safe")) {
+        raw = true;
+        name = std.mem.trim(u8, name[0 .. name.len - "|safe".len], " \t");
+    }
+
+    const value = ctx.request.params.get(name) orelse
+        ctx.locals.get(name) orelse
+        ctx.request.query.get(name) orelse {
+        // Unknown expressions render as written, matching the old behaviour.
+        try dest.appendSlice(self.allocator, name);
+        return;
+    };
+
+    if (raw) {
+        try dest.appendSlice(self.allocator, value);
+    } else {
+        try escapeHtml(self.allocator, dest, value);
+    }
+}
+
+pub fn escapeHtml(allocator: std.mem.Allocator, dest: *std.ArrayList(u8), text: []const u8) !void {
+    for (text) |c| switch (c) {
+        '&' => try dest.appendSlice(allocator, "&amp;"),
+        '<' => try dest.appendSlice(allocator, "&lt;"),
+        '>' => try dest.appendSlice(allocator, "&gt;"),
+        '"' => try dest.appendSlice(allocator, "&quot;"),
+        '\'' => try dest.appendSlice(allocator, "&#39;"),
+        else => try dest.append(allocator, c),
+    };
 }
 
 fn evalCondition(self: *Engine, expr: []const u8, ctx: *Context) bool {

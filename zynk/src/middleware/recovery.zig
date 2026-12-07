@@ -10,35 +10,40 @@ pub const Config = struct {
     content_type: []const u8 = "text/plain; charset=utf-8",
 };
 
-pub fn middleware(cfg: Config) context.MiddlewareFn {
-    const Wrapper = struct {
-        cfg: Config,
-        pub fn handle(w: *@This(), ctx: *Context, next: Handler) !void {
-            next(ctx) catch |err| {
-                if (w.cfg.print_stack) {
-                    std.debug.print("\n\x1b[31mRecovery caught error:\x1b[0m {}\n", .{err});
-                    if (@errorReturnTrace()) |trace| {
-                        std.debug.dumpStackTrace(trace.*);
-                    }
-                }
-                if (ctx.response.status_code < 400) {
-                    ctx.response.status_code = 500;
-                }
-                ctx.response.body.deinit(ctx.allocator);
-                ctx.response.body = std.ArrayList(u8).init(ctx.allocator);
-                try ctx.response.body.appendSlice(ctx.allocator, w.cfg.response_body);
-                _ = try ctx.response.contentType(w.cfg.content_type);
-            };
-        }
-    };
-    const wrapper = Wrapper{ .cfg = cfg };
-    return struct {
-        pub fn call(c: *Context, n: Handler) anyerror!void {
-            return wrapper.handle(@constCast(&wrapper), c, n);
-        }
-    }.call;
+const Recovery = struct {
+    allocator: std.mem.Allocator,
+    config: Config,
+};
+
+/// Creates a recovery middleware owned by the app that installs it.
+pub fn init(allocator: std.mem.Allocator, config: Config) !context.Middleware {
+    const self = try allocator.create(Recovery);
+    self.* = .{ .allocator = allocator, .config = config };
+    return .{ .state = self, .call = call, .destroy = destroy };
 }
 
-pub fn defaultMiddleware() context.MiddlewareFn {
-    return middleware(.{});
+fn call(state: ?*anyopaque, ctx: *Context, next: Handler) anyerror!void {
+    const self: *const Recovery = @ptrCast(@alignCast(state.?));
+
+    next(ctx) catch |err| {
+        if (self.config.print_stack) {
+            std.debug.print("\n\x1b[31mRecovery caught error:\x1b[0m {}\n", .{err});
+            if (@errorReturnTrace()) |trace| {
+                std.debug.dumpStackTrace(trace.*);
+            }
+        }
+        if (ctx.response.status_code < 400) {
+            ctx.response.status_code = 500;
+        }
+        ctx.response.body.deinit(ctx.allocator);
+        ctx.response.body = .empty;
+        try ctx.response.body.appendSlice(ctx.allocator, self.config.response_body);
+        _ = try ctx.response.contentType(self.config.content_type);
+    };
+}
+
+fn destroy(state: ?*anyopaque) void {
+    const self: *Recovery = @ptrCast(@alignCast(state.?));
+    const allocator = self.allocator;
+    allocator.destroy(self);
 }

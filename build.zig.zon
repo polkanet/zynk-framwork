@@ -1,0 +1,14 @@
+.{
+    .name = .zynk,
+    .version = "0.1.0",
+    .minimum_zig_version = "0.17.0",
+    .fingerprint = 0x5ff832c2273fb0bd,
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "LICENSE",
+        "README.md",
+        "zynk",
+    },
+}

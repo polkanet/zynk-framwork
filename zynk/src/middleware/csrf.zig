@@ -23,7 +23,12 @@ pub const Protection = struct {
         return .{ .allocator = allocator, .config = cfg };
     }
 
-    pub fn middleware(self: *Protection, ctx: *Context, next: Handler) !void {
+    /// Middleware for this protection instance. The caller keeps ownership.
+    pub fn middleware(self: *Protection) context.Middleware {
+        return .{ .state = self, .call = call };
+    }
+
+    pub fn handle(self: *Protection, ctx: *Context, next: Handler) !void {
         switch (ctx.request.method) {
             .GET, .HEAD, .OPTIONS => {
                 const cookie = ctx.header("cookie") orelse "";
@@ -100,20 +105,27 @@ pub const Protection = struct {
         var buf: [64]u8 = undefined;
         const len = @min(self.config.token_length, buf.len);
         std.crypto.random.bytes(buf[0..len]);
-        return try std.fmt.allocPrint(self.allocator, "{s}", .{std.fmt.bytesToHex(buf[0..len], .lower)});
+        return try std.fmt.allocPrint(self.allocator, "{s}", .{std.fmt.fmtSliceHexLower(buf[0..len])});
     }
 
     fn setCookie(self: *Protection, ctx: *Context, token: []const u8) !void {
-        var cookie = std.ArrayList(u8).init(ctx.allocator);
+        var cookie: std.Io.Writer.Allocating = .init(ctx.arenaAllocator());
         defer cookie.deinit();
-        try cookie.writer().print("{s}={s}; Path={s}; SameSite={s}", .{
+
+        const w = &cookie.writer;
+        try w.print("{s}={s}; Path={s}; SameSite={s}", .{
             self.config.cookie_name, token, self.config.cookie_path, self.config.same_site,
         });
-        if (self.config.secure) try cookie.appendSlice("; Secure");
-        if (self.config.http_only) try cookie.appendSlice("; HttpOnly");
-        _ = try ctx.response.setHeader("set-cookie", cookie.items);
+        if (self.config.secure) try w.writeAll("; Secure");
+        if (self.config.http_only) try w.writeAll("; HttpOnly");
+        _ = try ctx.response.setHeader("set-cookie", try cookie.toOwnedSlice());
     }
 };
+
+fn call(state: ?*anyopaque, ctx: *Context, next: Handler) anyerror!void {
+    const self: *Protection = @ptrCast(@alignCast(state.?));
+    return self.handle(ctx, next);
+}
 
 fn extractCookie(cookie_header: []const u8, name: []const u8) ?[]const u8 {
     var it = std.mem.splitScalar(u8, cookie_header, ';');

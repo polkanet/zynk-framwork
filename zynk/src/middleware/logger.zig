@@ -5,9 +5,7 @@ const Context = context.Context;
 const Handler = context.Handler;
 
 fn nowMs() i64 {
-    var ts: std.c.timespec = undefined;
-    _ = std.c.clock_gettime(std.c.CLOCK.REALTIME, &ts);
-    return @as(i64, @intCast(ts.sec)) * 1000 + @divTrunc(@as(i64, @intCast(ts.nsec)), 1_000_000);
+    return std.Io.Clock.real.now(std.Io.Threaded.global_single_threaded.io()).toMilliseconds();
 }
 
 pub fn middleware(ctx: *Context, next: Handler) !void {
@@ -15,20 +13,15 @@ pub fn middleware(ctx: *Context, next: Handler) !void {
     try next(ctx);
     const elapsed = nowMs() - start;
     const status = ctx.response.status_code;
-    const colors = true;
-    const color = if (colors) colorForStatus(status) else "";
-    const reset = if (colors) "\x1b[0m" else "";
-    const method_padded = padRight(@tagName(ctx.request.method), 7);
-    std.debug.print("  {s}{s}{s} {s}{d}{s} {d}ms\n", .{
-        color, method_padded, reset,
+    const color = colorForStatus(status);
+    const reset = "\x1b[0m";
+
+    std.debug.print("  {s}{s:<7}{s} {s}{d}{s} {s} {d}ms\n", .{
+        color, @tagName(ctx.request.method), reset,
         color, status, reset,
+        ctx.request.path,
         elapsed,
     });
-}
-
-fn padRight(s: []const u8, len: usize) []const u8 {
-    if (s.len >= len) return s[0..len];
-    return s;
 }
 
 fn colorForStatus(status: u16) []const u8 {

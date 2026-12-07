@@ -12,50 +12,62 @@ pub const Config = struct {
     max_body: usize = 10 * 1024 * 1024,
 };
 
-pub fn middleware(cfg: Config) context.MiddlewareFn {
-    const Wrapper = struct {
-        cfg: Config,
-        pub fn handle(w: *@This(), ctx: *Context, next: Handler) !void {
-            if (!std.mem.startsWith(u8, ctx.request.path, w.cfg.prefix)) {
-                return try next(ctx);
-            }
+const Static = struct {
+    allocator: std.mem.Allocator,
+    cfg: Config,
 
-            const relative = ctx.request.path[w.cfg.prefix.len..];
-            if (relative.len == 0 or std.mem.eql(u8, relative, "/")) {
-                for (w.cfg.index_files) |index| {
-                    if (serveFile(ctx, w.cfg.root, index, w.cfg.max_body)) return;
-                }
-                ctx.response.status_code = 404;
-                return;
-            }
-
-            const sanitized = sanitizePath(ctx.allocator, relative) catch {
-                ctx.response.status_code = 400;
-                return;
-            };
-            defer ctx.allocator.free(sanitized);
-
-            if (sanitized.len == 0 or std.mem.eql(u8, sanitized, "/")) {
-                for (w.cfg.index_files) |index| {
-                    if (serveFile(ctx, w.cfg.root, index, w.cfg.max_body)) return;
-                }
-                ctx.response.status_code = 404;
-                return;
-            }
-
-            if (serveFile(ctx, w.cfg.root, sanitized, w.cfg.max_body)) {
-                _ = try ctx.response.setHeader("cache-control", w.cfg.cache_control);
-            } else {
-                return try next(ctx);
-            }
+    pub fn handle(self: *Static, ctx: *Context, next: Handler) !void {
+        if (!std.mem.startsWith(u8, ctx.request.path, self.cfg.prefix)) {
+            return try next(ctx);
         }
-    };
-    const wrapper = Wrapper{ .cfg = cfg };
-    return struct {
-        pub fn call(c: *Context, n: Handler) anyerror!void {
-            return wrapper.handle(@constCast(&wrapper), c, n);
+
+        const relative = ctx.request.path[self.cfg.prefix.len..];
+        if (relative.len == 0 or std.mem.eql(u8, relative, "/")) {
+            for (self.cfg.index_files) |index| {
+                if (serveFile(ctx, self.cfg.root, index, self.cfg.max_body)) return;
+            }
+            ctx.response.status_code = 404;
+            return;
         }
-    }.call;
+
+        const sanitized = sanitizePath(ctx.allocator, relative) catch {
+            ctx.response.status_code = 400;
+            return;
+        };
+        defer ctx.allocator.free(sanitized);
+
+        if (sanitized.len == 0 or std.mem.eql(u8, sanitized, "/")) {
+            for (self.cfg.index_files) |index| {
+                if (serveFile(ctx, self.cfg.root, index, self.cfg.max_body)) return;
+            }
+            ctx.response.status_code = 404;
+            return;
+        }
+
+        if (serveFile(ctx, self.cfg.root, sanitized, self.cfg.max_body)) {
+            _ = try ctx.response.setHeader("cache-control", self.cfg.cache_control);
+        } else {
+            return try next(ctx);
+        }
+    }
+};
+
+/// Creates a static-file middleware owned by the app that installs it.
+pub fn init(allocator: std.mem.Allocator, cfg: Config) !context.Middleware {
+    const self = try allocator.create(Static);
+    self.* = .{ .allocator = allocator, .cfg = cfg };
+    return .{ .state = self, .call = call, .destroy = destroy };
+}
+
+fn call(state: ?*anyopaque, ctx: *Context, next: Handler) anyerror!void {
+    const self: *Static = @ptrCast(@alignCast(state.?));
+    return self.handle(ctx, next);
+}
+
+fn destroy(state: ?*anyopaque) void {
+    const self: *Static = @ptrCast(@alignCast(state.?));
+    const allocator = self.allocator;
+    allocator.destroy(self);
 }
 
 fn serveFile(ctx: *Context, root: []const u8, rel: []const u8, max_body: usize) bool {

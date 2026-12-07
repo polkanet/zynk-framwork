@@ -5,11 +5,12 @@ const Method = context_mod.Method;
 const Handler = context_mod.Handler;
 const Context = context_mod.Context;
 const MiddlewareFn = context_mod.MiddlewareFn;
+const Middleware = context_mod.Middleware;
 
 pub const Match = struct {
     handler: Handler,
     params: std.StringHashMap([]const u8),
-    middlewares: []const MiddlewareFn = &.{},
+    middlewares: []const Middleware = &.{},
 };
 
 const Node = struct {
@@ -62,16 +63,45 @@ const Node = struct {
 pub const Router = struct {
     allocator: std.mem.Allocator,
     root: *Node,
+    /// Per-route middleware, keyed by handler.
+    route_middleware: std.AutoHashMap(Handler, []const Middleware),
 
     pub fn init(allocator: std.mem.Allocator) !Router {
         const root = try allocator.create(Node);
         root.* = Node.init(allocator);
-        return .{ .allocator = allocator, .root = root };
+        return .{
+            .allocator = allocator,
+            .root = root,
+            .route_middleware = std.AutoHashMap(Handler, []const Middleware).init(allocator),
+        };
     }
 
     pub fn deinit(self: *Router) void {
         self.root.deinit(self.allocator);
         self.allocator.destroy(self.root);
+        var it = self.route_middleware.valueIterator();
+        while (it.next()) |list| self.allocator.free(list.*);
+        self.route_middleware.deinit();
+    }
+
+    /// Registers a route that runs `middlewares` before its handler.
+    pub fn addWith(
+        self: *Router,
+        method: Method,
+        path: []const u8,
+        middlewares: []const Middleware,
+        handler: Handler,
+    ) !void {
+        try self.add(method, path, handler);
+        const owned = try self.allocator.dupe(Middleware, middlewares);
+        errdefer self.allocator.free(owned);
+        const gop = try self.route_middleware.getOrPut(handler);
+        if (gop.found_existing) self.allocator.free(gop.value_ptr.*);
+        gop.value_ptr.* = owned;
+    }
+
+    pub fn middlewaresFor(self: *Router, handler: Handler) []const Middleware {
+        return self.route_middleware.get(handler) orelse &.{};
     }
 
     pub fn add(self: *Router, method: Method, path: []const u8, handler: Handler) !void {
@@ -141,7 +171,9 @@ pub const Router = struct {
                 split.method_handlers = child.method_handlers;
                 split.middlewares = child.middlewares;
 
-                child.prefix = try self.allocator.dupe(u8, child.prefix[0..common.len]);
+                const old_prefix = child.prefix;
+                child.prefix = try self.allocator.dupe(u8, old_prefix[0..common.len]);
+                self.allocator.free(old_prefix);
                 child.children = .empty;
                 child.param_child = null;
                 child.wildcard_child = null;
@@ -174,6 +206,7 @@ pub const Router = struct {
                 return .{
                     .handler = handler,
                     .params = std.StringHashMap([]const u8).init(self.allocator),
+                    .middlewares = self.middlewaresFor(handler),
                 };
             }
             return null;
@@ -198,7 +231,11 @@ pub const Router = struct {
                         const remaining = seg[self.root.prefix.len..];
                         const result = self.matchSubseg(self.root, method, remaining, segments.items[1..], 0, &params);
                         if (result) |handler| {
-                            return .{ .handler = handler, .params = params };
+                            return .{
+                                .handler = handler,
+                                .params = params,
+                                .middlewares = self.middlewaresFor(handler),
+                            };
                         }
                     }
                 }
@@ -209,7 +246,11 @@ pub const Router = struct {
 
         const result = self.matchNode(self.root, method, segments.items, 0, &params);
         if (result) |handler| {
-            return .{ .handler = handler, .params = params };
+            return .{
+                .handler = handler,
+                .params = params,
+                .middlewares = self.middlewaresFor(handler),
+            };
         }
         params.deinit();
         return null;
@@ -285,6 +326,16 @@ pub const Router = struct {
     }
 };
 
+/// Matches and frees the parameter map, so tests do not leak.
+fn hasMatch(router: *Router, method: Method, path: []const u8) bool {
+    if (router.match(method, path)) |match| {
+        var params = match.params;
+        params.deinit();
+        return true;
+    }
+    return false;
+}
+
 fn commonPrefix(a: []const u8, b: []const u8) []const u8 {
     const len = @min(a.len, b.len);
     var i: usize = 0;
@@ -301,8 +352,8 @@ test "router basic" {
         fn h(_: *Context) !void {}
     }.h);
 
-    try std.testing.expect(router.match(.GET, "/hello") != null);
-    try std.testing.expect(router.match(.GET, "/world") == null);
+    try std.testing.expect(hasMatch(&router, .GET, "/hello"));
+    try std.testing.expect(!hasMatch(&router, .GET, "/world"));
 }
 
 test "router example multi" {
@@ -316,11 +367,11 @@ test "router example multi" {
     try router.add(.GET, "/blog", struct { fn h(_: *Context) !void {} }.h);
     try router.add(.GET, "/blog/:id", struct { fn h(_: *Context) !void {} }.h);
 
-    try std.testing.expect(router.match(.GET, "/api/json") != null);
-    try std.testing.expect(router.match(.GET, "/api/users/42") != null);
-    try std.testing.expect(router.match(.GET, "/about") != null);
-    try std.testing.expect(router.match(.GET, "/blog") != null);
-    try std.testing.expect(router.match(.GET, "/blog/1") != null);
+    try std.testing.expect(hasMatch(&router, .GET, "/api/json"));
+    try std.testing.expect(hasMatch(&router, .GET, "/api/users/42"));
+    try std.testing.expect(hasMatch(&router, .GET, "/about"));
+    try std.testing.expect(hasMatch(&router, .GET, "/blog"));
+    try std.testing.expect(hasMatch(&router, .GET, "/blog/1"));
 }
 
 test "router params" {
@@ -335,7 +386,10 @@ test "router params" {
     const match = router.match(.GET, "/users/42");
     try std.testing.expect(match != null);
     if (match) |m| {
-        const id = m.params.get("id");
+        var params = m.params;
+        defer params.deinit();
+
+        const id = params.get("id");
         try std.testing.expect(id != null);
         try std.testing.expect(std.mem.eql(u8, id.?, "42"));
     }

@@ -1,5 +1,7 @@
-zig-out/*
-.zig-cache/*
-test_cwd
-zynk/.zig-cache/*
-zynk/.zig-out/*
+.zig-cache/
+zig-out/
+zynk/.zig-cache/
+zynk/zig-out/
+test_cwd/
+zynk/run.log
+*.pdb

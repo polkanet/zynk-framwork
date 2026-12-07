@@ -51,12 +51,14 @@ pub const Match = @import("router/router.zig").Match;
 
 pub const Server = @import("core/server.zig").Server;
 
+/// Stateless middleware; pass it straight to `app.use`.
 pub const logger = @import("middleware/logger.zig").middleware;
-pub const cors = @import("middleware/cors.zig").middleware;
-pub const compression = @import("middleware/compression.zig").middleware;
-pub const compressionModule = @import("middleware/compression.zig");
-pub const rateLimit = @import("middleware/ratelimit.zig").middleware;
-pub const rateLimitModule = @import("middleware/ratelimit.zig");
+
+/// Stateful middleware. Each module exposes `init(allocator, config)` which
+/// returns a `Middleware` owned by the app that installs it.
+pub const cors = @import("middleware/cors.zig");
+pub const compression = @import("middleware/compression.zig");
+pub const rateLimit = @import("middleware/ratelimit.zig");
 pub const metrics = @import("middleware/metrics.zig");
 pub const staticFile = @import("middleware/static.zig");
 pub const recovery = @import("middleware/recovery.zig");
@@ -65,8 +67,10 @@ pub const csrf = @import("middleware/csrf.zig");
 pub const Template = @import("render/template.zig");
 
 pub const Auth = @import("auth/auth.zig");
+pub const auth = Auth;
 pub const JWT = Auth.JWT;
-pub const requireAuth = Auth.requireAuth;
+/// `requireAuth(allocator, .{ .secret = ... })` returns a guard middleware.
+pub const requireAuth = Auth.require;
 
 pub const Database = @import("db/db.zig").Database;
 pub const QueryBuilder = @import("db/db.zig").QueryBuilder;
@@ -80,6 +84,10 @@ test "basic imports" {
     _ = Router;
     _ = Template;
     _ = Database;
+}
+
+test {
+    _ = @import("framework_test.zig");
 }
 
 test "method from string" {

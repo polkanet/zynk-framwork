@@ -37,11 +37,17 @@ pub const Context = struct {
     response: Response,
     config: Config,
     mw_index: usize = 0,
-    mw_list: []const MiddlewareFn = &.{},
+    mw_list: []const Middleware = &.{},
     mw_handler: ?Handler = null,
     raw_request: ?*anyopaque = null,
     ws_upgrade: bool = false,
     ws_state: ?*anyopaque = null,
+    /// Per-request values available to the template engine (see `setLocal`).
+    locals: Query,
+    /// Set by auth middleware once a token has been verified.
+    auth_subject: ?[]const u8 = null,
+    /// Set by the session middleware when a valid session cookie is present.
+    session_id: ?[]const u8 = null,
 
     pub fn init(allocator: std.mem.Allocator) Context {
         return .{
@@ -50,6 +56,7 @@ pub const Context = struct {
             .request = undefined,
             .response = undefined,
             .config = .{},
+            .locals = Query.init(allocator),
         };
     }
 
@@ -76,10 +83,24 @@ pub const Context = struct {
     }
 
     pub fn json(self: *Context, value: anytype) !void {
+        return self.jsonStatus(200, value);
+    }
+
+    pub fn jsonStatus(self: *Context, code: u16, value: anytype) !void {
         _ = try self.response.contentType("application/json; charset=utf-8");
-        const json_str = try std.fmt.allocPrint(self.allocator, "{any}", .{value});
+        self.response.status_code = code;
+        const json_str = try std.json.Stringify.valueAlloc(self.allocator, value, .{});
         defer self.allocator.free(json_str);
         try self.response.body.appendSlice(self.allocator, json_str);
+    }
+
+    /// Makes a value available to `{{ name }}` expressions in templates.
+    pub fn setLocal(self: *Context, key: []const u8, value: []const u8) !void {
+        try self.locals.put(key, value);
+    }
+
+    pub fn local(self: *Context, key: []const u8) ?[]const u8 {
+        return self.locals.get(key);
     }
 
     pub fn status(self: *Context, code: u16) *Context {
@@ -126,11 +147,11 @@ pub const Context = struct {
             if (std.mem.indexOfScalar(u8, pair, '=')) |eq| {
                 const raw_key = pair[0..eq];
                 const raw_val = pair[eq + 1 ..];
-                const key = try percentDecode(self.allocator, raw_key);
-                const val = try percentDecode(self.allocator, raw_val);
+                const key = try urlDecode(self.allocator, raw_key);
+                const val = try urlDecode(self.allocator, raw_val);
                 try map.put(key, val);
             } else {
-                const key = try percentDecode(self.allocator, pair);
+                const key = try urlDecode(self.allocator, pair);
                 try map.put(key, "");
             }
         }
@@ -186,8 +207,11 @@ pub const Response = struct {
     }
 
     pub fn deinit(self: *Response) void {
-        var it = self.headers.keyIterator();
-        while (it.next()) |key| self.allocator.free(key.*);
+        var it = self.headers.iterator();
+        while (it.next()) |entry| {
+            self.allocator.free(entry.key_ptr.*);
+            self.allocator.free(entry.value_ptr.*);
+        }
         self.headers.deinit();
         self.body.deinit(self.allocator);
     }
@@ -212,6 +236,22 @@ pub const Handler = *const fn (*Context) anyerror!void;
 
 pub const MiddlewareFn = *const fn (*Context, Handler) anyerror!void;
 
+/// A middleware instance and the state it owns.
+///
+/// Stateless middleware can be passed to `App.use` as a plain `MiddlewareFn`;
+/// stateful middleware is created by a module's `init` function, which returns
+/// one of these with its own allocation. The app that installs it calls
+/// `destroy` when the app is deinitialised.
+pub const Middleware = struct {
+    state: ?*anyopaque = null,
+    call: *const fn (?*anyopaque, *Context, Handler) anyerror!void,
+    destroy: ?*const fn (?*anyopaque) void = null,
+
+    pub fn run(self: Middleware, ctx: *Context, next: Handler) anyerror!void {
+        return self.call(self.state, ctx, next);
+    }
+};
+
 pub const Route = struct {
     method: Method,
     pattern: []const u8,
@@ -220,24 +260,32 @@ pub const Route = struct {
     name: ?[]const u8 = null,
 };
 
-fn percentDecode(allocator: std.mem.Allocator, input: []const u8) ![]const u8 {
-    var result = try std.ArrayList(u8).initCapacity(allocator, input.len);
-    errdefer result.deinit();
+pub fn urlDecode(allocator: std.mem.Allocator, input: []const u8) ![]const u8 {
+    var result: std.ArrayList(u8) = .empty;
+    errdefer result.deinit(allocator);
+    try result.ensureTotalCapacity(allocator, input.len);
+
     var i: usize = 0;
     while (i < input.len) : (i += 1) {
         const c = input[i];
         if (c == '+') {
-            try result.append(' ');
+            try result.append(allocator, ' ');
         } else if (c == '%' and i + 2 < input.len) {
-            const hi = try std.fmt.charToDigit(input[i + 1], 16);
-            const lo = try std.fmt.charToDigit(input[i + 2], 16);
-            try result.append(@as(u8, @intCast(hi * 16 + lo)));
+            const hi = std.fmt.charToDigit(input[i + 1], 16) catch {
+                try result.append(allocator, c);
+                continue;
+            };
+            const lo = std.fmt.charToDigit(input[i + 2], 16) catch {
+                try result.append(allocator, c);
+                continue;
+            };
+            try result.append(allocator, @as(u8, @intCast(hi * 16 + lo)));
             i += 2;
         } else {
-            try result.append(c);
+            try result.append(allocator, c);
         }
     }
-    return result.toOwnedSlice();
+    return result.toOwnedSlice(allocator);
 }
 
 fn mimeTypeFromExt(ext: []const u8) []const u8 {
