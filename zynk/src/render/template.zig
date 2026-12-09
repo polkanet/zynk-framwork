@@ -185,6 +185,7 @@ fn evalCondition(self: *Engine, expr: []const u8, ctx: *Context) bool {
     const trimmed = std.mem.trim(u8, expr, " \t");
     if (std.mem.eql(u8, trimmed, "true")) return true;
     if (std.mem.eql(u8, trimmed, "false")) return false;
+    if (ctx.locals.get(trimmed) != null) return true;
     if (ctx.request.params.get(trimmed) != null) return true;
     if (ctx.request.query.get(trimmed) != null) return true;
     return false;

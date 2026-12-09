@@ -1,31 +1,7 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Zynk — a web framework for Zig</title>
-<meta name="description" content="Zynk is a web framework for the Zig programming language: routing, middleware and server-rendered HTML on top of the standard library.">
-<meta property="og:title" content="Zynk — a web framework for Zig">
-<meta property="og:description" content="Routing, middleware and server-rendered HTML on top of the Zig standard library. One static binary, no dependencies.">
-<meta property="og:type" content="website">
-<meta property="og:image" content="/og.jpg">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css">
-<script src="/app.js" defer></script>
-</head>
+{% include "partials/head.html" %}
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="nav">
-  <div class="nav-inner">
-    <a class="brand" href="/">Zynk<span class="ver">0.1.0</span></a>
-    <nav class="nav-links">
-      <a href="/docs">Docs</a>
-      <a href="/blog">Blog</a>
-      <a href="/about">About</a>
-    </nav>
-  </div>
-</header>
+{% include "partials/header.html" %}
 <main id="main">
   <div class="wrap">
     <section class="hero">
@@ -174,17 +150,6 @@
     </section>
   </div>
 </main>
-<footer class="footer">
-  <div class="footer-inner">
-    <a class="brand" href="/">Zynk<span class="ver">0.1.0</span></a>
-    <span>Zig 0.17</span>
-    <nav class="links">
-      <a href="/docs">Docs</a>
-      <a href="/blog">Blog</a>
-      <a href="/about">About</a>
-      <a href="/api/json">API</a>
-    </nav>
-  </div>
-</footer>
+{% include "partials/footer.html" %}
 </body>
 </html>

@@ -1,0 +1,10 @@
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="/">Zynk{% if show_version %}<span class="ver">0.1.0</span>{% endif %}</a>
+    <nav class="nav-links">
+      <a href="/docs"{% if docs_current %} aria-current="page"{% endif %}>Docs</a>
+      <a href="/blog"{% if blog_current %} aria-current="page"{% endif %}>Blog</a>
+      <a href="/about"{% if about_current %} aria-current="page"{% endif %}>About</a>
+    </nav>
+  </div>
+</header>

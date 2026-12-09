@@ -1,26 +1,7 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Docs — Zynk</title>
-<meta name="description" content="Zynk documentation: module setup, routing, middleware, the context API, templates and JSON handlers.">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css">
-<script src="/app.js" defer></script>
-</head>
+{% include "partials/head.html" %}
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="nav">
-  <div class="nav-inner">
-    <a class="brand" href="/">Zynk<span class="ver">0.1.0</span></a>
-    <nav class="nav-links">
-      <a href="/docs" aria-current="page">Docs</a>
-      <a href="/blog">Blog</a>
-      <a href="/about">About</a>
-    </nav>
-  </div>
-</header>
+{% include "partials/header.html" %}
 <main id="main">
   <div class="wrap docs">
     <aside class="docs-side">
@@ -176,15 +157,6 @@ app.onError(errorPage);</code></pre></div>
     </div>
   </div>
 </main>
-<footer class="footer">
-  <div class="footer-inner">
-    <a class="brand" href="/">Zynk</a>
-    <nav class="links">
-      <a href="/">Home</a>
-      <a href="/blog">Blog</a>
-      <a href="/about">About</a>
-    </nav>
-  </div>
-</footer>
+{% include "partials/footer.html" %}
 </body>
 </html>

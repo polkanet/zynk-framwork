@@ -460,6 +460,34 @@ test "template renders a file using the request Io" {
     try std.testing.expectEqualStrings("Hello Ada", ctx.response.body.items);
 }
 
+test "template conditions read locals" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    try tmp.dir.writeFile(io, .{
+        .sub_path = "cond.html",
+        .data = "{% if admin %}yes{% else %}no{% endif %}",
+    });
+
+    var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const root_len = try tmp.dir.realPath(io, &path_buf);
+    const root = try allocator.dupe(u8, path_buf[0..root_len]);
+    defer allocator.free(root);
+
+    var engine = template.Engine.init(allocator, root);
+    defer engine.deinit();
+
+    var ctx = newCtx(allocator);
+    defer freeCtx(&ctx);
+    ctx.io = io;
+    try ctx.setLocal("admin", "true");
+
+    try engine.render(&ctx, "cond.html");
+    try std.testing.expectEqualStrings("yes", ctx.response.body.items);
+}
+
 test "cors omits unknown origins" {
     const allocator = std.testing.allocator;
     const middleware = try cors.init(allocator, .{ .origins = &.{"https://example.com"} });

@@ -161,42 +161,66 @@ fn cacheControl(ctx: *zynk.Context, next: zynk.Handler) !void {
 // ---------------------------------------------------------------------------
 
 fn index(ctx: *zynk.Context) !void {
-    try templates.render(ctx, "index.html");
+    try templates.renderVars(ctx, "index.html", &.{
+        .{ .name = "page_title", .value = "Zynk — a web framework for Zig" },
+        .{ .name = "description", .value = "Zynk is a web framework for the Zig programming language: routing, middleware and server-rendered HTML on top of the standard library." },
+        .{ .name = "og_description", .value = "Routing, middleware and server-rendered HTML on top of the Zig standard library. One static binary, no dependencies." },
+        .{ .name = "show_version", .value = "true" },
+    });
 }
 
 fn docs(ctx: *zynk.Context) !void {
-    try templates.render(ctx, "docs.html");
+    try templates.renderVars(ctx, "docs.html", &.{
+        .{ .name = "page_title", .value = "Docs — Zynk" },
+        .{ .name = "description", .value = "Zynk documentation: module setup, routing, middleware, the context API, templates and JSON handlers." },
+        .{ .name = "docs_current", .value = "true" },
+    });
 }
 
 fn hello(ctx: *zynk.Context) !void {
     const name = ctx.param("name") orelse "world";
+    const page_title = try std.fmt.allocPrint(ctx.arenaAllocator(), "Hello, {s} — Zynk", .{name});
     try templates.renderVars(ctx, "hello.html", &.{
         .{ .name = "name", .value = name },
+        .{ .name = "page_title", .value = page_title },
     });
 }
 
 fn about(ctx: *zynk.Context) !void {
-    try templates.render(ctx, "about.html");
+    try templates.renderVars(ctx, "about.html", &.{
+        .{ .name = "page_title", .value = "About — Zynk" },
+        .{ .name = "description", .value = "About Zynk, a web framework for the Zig programming language." },
+        .{ .name = "about_current", .value = "true" },
+    });
 }
 
 fn blog(ctx: *zynk.Context) !void {
-    try templates.render(ctx, "blog.html");
+    try templates.renderVars(ctx, "blog.html", &.{
+        .{ .name = "page_title", .value = "Blog — Zynk" },
+        .{ .name = "blog_current", .value = "true" },
+    });
 }
 
 fn blogPost(ctx: *zynk.Context) !void {
     const id = ctx.param("id") orelse posts[0].id;
     const post = findPost(id) orelse return notFoundPage(ctx);
+    const page_title = try std.fmt.allocPrint(ctx.arenaAllocator(), "{s} — Zynk", .{post.title});
 
     try templates.renderVars(ctx, "blog-post.html", &.{
+        .{ .name = "page_title", .value = page_title },
         .{ .name = "post_id", .value = id },
         .{ .name = "title", .value = post.title },
         .{ .name = "lead", .value = post.lead },
+        .{ .name = "blog_current", .value = "true" },
     });
 }
 
 fn notFoundPage(ctx: *zynk.Context) !void {
     ctx.response.status_code = 404;
-    try templates.render(ctx, "not-found.html");
+    try templates.renderVars(ctx, "not-found.html", &.{
+        .{ .name = "page_title", .value = "Page not found — Zynk" },
+        .{ .name = "noindex", .value = "true" },
+    });
 }
 
 // ---------------------------------------------------------------------------
