@@ -73,6 +73,14 @@ pub fn main(init: std.process.Init) !void {
 
     metrics_state = zynk.metrics.Metrics.init();
 
+    // The scheduler allocates from its own thread-safe allocator and is stopped
+    // before the app is torn down.
+    var scheduler = zynk.Scheduler.init(std.heap.smp_allocator, .{});
+    defer scheduler.deinit();
+    try scheduler.every("metrics", 5 * 60 * 1000, logMetrics);
+    try scheduler.after("ready", 1_000, logReady);
+    try scheduler.start();
+
     try app.use(zynk.logger);
     try app.use(try zynk.cors.init(allocator, .{}));
     try app.use(cacheControl);
@@ -274,6 +282,18 @@ fn sitemap(ctx: *zynk.Context) !void {
 
     _ = try ctx.response.contentType("application/xml; charset=utf-8");
     try ctx.response.body.appendSlice(ctx.allocator, out.items);
+}
+
+fn logReady(ctx: *zynk.JobContext) !void {
+    std.debug.print("Background job '{s}' fired\n", .{ctx.name});
+}
+
+fn logMetrics(_: *zynk.JobContext) !void {
+    const snapshot = metrics_state.snapshot();
+    std.debug.print(
+        "uptime: {d}s, requests: {d}, active: {d}\n",
+        .{ snapshot.uptime_sec, snapshot.request_count, snapshot.active_requests },
+    );
 }
 
 fn appendSitemapUrl(out: *std.ArrayList(u8), allocator: std.mem.Allocator, host: []const u8, path: []const u8) !void {

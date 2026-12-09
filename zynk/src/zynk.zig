@@ -75,6 +75,10 @@ pub const requireAuth = Auth.require;
 
 pub const Database = @import("db/db.zig").Database;
 pub const QueryBuilder = @import("db/db.zig").QueryBuilder;
+
+pub const jobs = @import("jobs/jobs.zig");
+pub const Scheduler = jobs.Scheduler;
+pub const JobContext = jobs.JobContext;
 pub const WebSocket = @import("realtime/websocket.zig").WebSocket;
 
 pub const cli = @import("cli/cli.zig");
@@ -89,6 +93,7 @@ test "basic imports" {
 
 test {
     _ = @import("framework_test.zig");
+    _ = @import("jobs/jobs.zig");
 }
 
 test "method from string" {

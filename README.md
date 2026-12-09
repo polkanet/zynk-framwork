@@ -51,6 +51,7 @@ zynk/
     render/template.zig SSR template engine
     auth/auth.zig       JWT, sessions, requireAuth
     db/db.zig           SQL query builders
+    jobs/jobs.zig       recurring and one-shot background jobs
     realtime/websocket.zig
     cli/cli.zig         project scaffolding
     framework_test.zig  unit tests for the modules above
@@ -80,6 +81,20 @@ fn index(ctx: *zynk.Context) !void {
 }
 ```
 
+## Scheduled jobs
+
+```zig
+var scheduler = zynk.Scheduler.init(std.heap.smp_allocator, .{});
+defer scheduler.deinit();
+
+try scheduler.every("cleanup", 60_000, cleanup);
+try scheduler.after("warmup", 500, warmup);
+try scheduler.start();
+```
+
+Jobs run on one background thread, so the scheduler's allocator must be thread-safe. `stop` waits
+for the current job, and scheduled work is not persisted across restarts.
+
 ## What works
 
 - Radix-tree routing with `:` parameters, groups and per-route middleware (`app.getWith`)
@@ -96,6 +111,7 @@ fn index(ctx: *zynk.Context) !void {
 - WebSocket upgrade
 - JWT signing/verification, sessions and `requireAuth`
 - SQL query builders (select/insert/update/delete)
+- Background job scheduler (`zynk.Scheduler`) for recurring and one-shot jobs with clean stop
 - Embedded SQLite driver: `Database.connect("sqlite://app.db")` loads the system
   `sqlite3` library at runtime and executes `query`/`exec` on it
 - Operational endpoints in the example: `/health`, `/metrics`, `/robots.txt`, `/sitemap.xml`
@@ -107,6 +123,8 @@ fn index(ctx: *zynk.Context) !void {
 - The SQLite driver needs a system `sqlite3` library at runtime (`winsqlite3.dll` on Windows);
   it is loaded when a `sqlite://` database is opened.
 - WebSocket sessions are detached threads and are not tracked for shutdown.
+- Background jobs run in-process on a single worker and are not persisted; a restart loses the
+  schedule.
 - `app.stop()` closes the listening socket, but no signal handler is installed, so Ctrl+C ends the
   process without draining in-flight requests.
 - Compression supports gzip only.
