@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const context = @import("core/context.zig");
+const app_mod = @import("app.zig");
 const router_mod = @import("router/router.zig");
 const template = @import("render/template.zig");
 const auth = @import("auth/auth.zig");
@@ -163,6 +164,35 @@ test "auth guard accepts a valid token" {
     try guard.run(&ctx, noop);
     try std.testing.expectEqual(@as(u16, 200), ctx.response.status_code);
     try std.testing.expectEqualStrings("alice", ctx.auth_subject.?);
+}
+
+test "app and group generate named urls" {
+    const allocator = std.testing.allocator;
+    var app = try app_mod.App.init(allocator);
+    defer app.deinit();
+
+    const handler = struct {
+        fn handle(_: *Context) !void {}
+    }.handle;
+
+    try app.getNamed("home", "/", handler);
+    try app.getNamed("user", "/users/:id", handler);
+
+    const home = try app.url(allocator, "home", &.{});
+    defer allocator.free(home);
+    try std.testing.expectEqualStrings("/", home);
+
+    const user = try app.url(allocator, "user", &.{
+        .{ .name = "id", .value = "a b" },
+    });
+    defer allocator.free(user);
+    try std.testing.expectEqualStrings("/users/a%20b", user);
+
+    var api = app.group("/api/v1");
+    try api.getNamed("status", "/status", handler);
+    const status = try app.url(allocator, "status", &.{});
+    defer allocator.free(status);
+    try std.testing.expectEqualStrings("/api/v1/status", status);
 }
 
 test "router stores per-route middleware" {

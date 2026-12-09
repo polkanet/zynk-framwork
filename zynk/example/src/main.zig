@@ -81,7 +81,7 @@ pub fn main(init: std.process.Init) !void {
 
     app.notFound(notFoundPage);
 
-    try app.get("/", index);
+    try app.getNamed("home", "/", index);
     try app.get("/style.css", serveStyle);
     try app.get("/app.js", serveScript);
     try app.get("/favicon.svg", favicon);
@@ -90,13 +90,13 @@ pub fn main(init: std.process.Init) !void {
     try app.get("/sitemap.xml", sitemap);
     try app.get("/metrics", metricsPage);
     try app.get("/health", health);
-    try app.get("/docs", docs);
-    try app.get("/hello/:name", hello);
+    try app.getNamed("docs", "/docs", docs);
+    try app.getNamed("hello", "/hello/:name", hello);
     try app.get("/api/json", apiJson);
     try app.get("/api/users/:id", apiUser);
-    try app.get("/about", about);
-    try app.get("/blog", blog);
-    try app.get("/blog/:id", blogPost);
+    try app.getNamed("about", "/about", about);
+    try app.getNamed("blog", "/blog", blog);
+    try app.getNamed("blog-post", "/blog/:id", blogPost);
 
     var api = app.group("/api/v1");
     try api.get("/status", status);
@@ -254,21 +254,33 @@ fn robots(ctx: *zynk.Context) !void {
 fn sitemap(ctx: *zynk.Context) !void {
     const host = ctx.header("host") orelse "localhost:3000";
     const arena = ctx.arenaAllocator();
-    const paths = [_][]const u8{ "/", "/docs", "/about", "/blog", "/blog/1", "/blog/2" };
 
     var out: std.ArrayList(u8) = .empty;
     try out.appendSlice(arena, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     try out.appendSlice(arena, "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
-    for (paths) |path| {
-        try out.appendSlice(arena, "  <url><loc>http://");
-        try out.appendSlice(arena, host);
-        try out.appendSlice(arena, path);
-        try out.appendSlice(arena, "</loc></url>\n");
+
+    const pages = [_][]const u8{ "home", "docs", "about", "blog" };
+    for (pages) |name| {
+        try appendSitemapUrl(&out, arena, host, try ctx.url(name, &.{}));
     }
+
+    const post_ids = [_][]const u8{ "1", "2" };
+    for (post_ids) |id| {
+        const path = try ctx.url("blog-post", &.{.{ .name = "id", .value = id }});
+        try appendSitemapUrl(&out, arena, host, path);
+    }
+
     try out.appendSlice(arena, "</urlset>\n");
 
     _ = try ctx.response.contentType("application/xml; charset=utf-8");
     try ctx.response.body.appendSlice(ctx.allocator, out.items);
+}
+
+fn appendSitemapUrl(out: *std.ArrayList(u8), allocator: std.mem.Allocator, host: []const u8, path: []const u8) !void {
+    try out.appendSlice(allocator, "  <url><loc>http://");
+    try out.appendSlice(allocator, host);
+    try out.appendSlice(allocator, path);
+    try out.appendSlice(allocator, "</loc></url>\n");
 }
 
 fn metricsPage(ctx: *zynk.Context) !void {

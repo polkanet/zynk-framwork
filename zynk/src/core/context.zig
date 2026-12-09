@@ -26,6 +26,12 @@ pub const Params = std.StringHashMap([]const u8);
 pub const Query = std.StringHashMap([]const u8);
 pub const Headers = std.StringHashMap([]const u8);
 
+/// One path parameter supplied to `Context.url`.
+pub const RouteParam = struct {
+    name: []const u8,
+    value: []const u8,
+};
+
 pub const Context = struct {
     pub const Config = struct {
         max_body_size: usize = 10 * 1024 * 1024,
@@ -43,6 +49,9 @@ pub const Context = struct {
     /// every request; code that builds a context by hand must set it before
     /// calling `sendFile`.
     io: ?std.Io = null,
+    /// Router handle and generator used by `url`; the server sets both.
+    url_router: ?*anyopaque = null,
+    url_generate: ?*const fn (*anyopaque, std.mem.Allocator, []const u8, []const RouteParam) anyerror![]const u8 = null,
     raw_request: ?*anyopaque = null,
     ws_upgrade: bool = false,
     ws_state: ?*anyopaque = null,
@@ -123,6 +132,14 @@ pub const Context = struct {
 
     pub fn query(self: *Context, key: []const u8) ?[]const u8 {
         return self.request.query.get(key);
+    }
+
+    /// Builds a URL for a named route, e.g.
+    /// `try ctx.url("blog-post", &.{.{ .name = "id", .value = "42" }})`.
+    pub fn url(self: *Context, name: []const u8, params: []const RouteParam) ![]const u8 {
+        const generate = self.url_generate orelse return error.NoRouter;
+        const router = self.url_router orelse return error.NoRouter;
+        return generate(router, self.arenaAllocator(), name, params);
     }
 
     pub fn header(self: *Context, name: []const u8) ?[]const u8 {

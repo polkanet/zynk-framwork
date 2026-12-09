@@ -156,6 +156,32 @@ pub const App = struct {
         try self.router.addWith(.DELETE, path, middlewares, handler);
     }
 
+    /// Registers a named GET route for `App.url` / `Context.url`.
+    pub fn getNamed(self: *App, name: []const u8, path: []const u8, handler: Handler) !void {
+        try self.router.addNamed(.GET, path, handler, name);
+    }
+
+    pub fn postNamed(self: *App, name: []const u8, path: []const u8, handler: Handler) !void {
+        try self.router.addNamed(.POST, path, handler, name);
+    }
+
+    pub fn putNamed(self: *App, name: []const u8, path: []const u8, handler: Handler) !void {
+        try self.router.addNamed(.PUT, path, handler, name);
+    }
+
+    pub fn patchNamed(self: *App, name: []const u8, path: []const u8, handler: Handler) !void {
+        try self.router.addNamed(.PATCH, path, handler, name);
+    }
+
+    pub fn deleteNamed(self: *App, name: []const u8, path: []const u8, handler: Handler) !void {
+        try self.router.addNamed(.DELETE, path, handler, name);
+    }
+
+    /// Builds a URL for a named route. The caller owns the returned string.
+    pub fn url(self: *const App, allocator: std.mem.Allocator, name: []const u8, params: []const context.RouteParam) ![]const u8 {
+        return self.router.url(allocator, name, params);
+    }
+
     pub fn listen(self: *App, port: u16) !void {
         try self.server.listen(port);
     }
@@ -224,5 +250,35 @@ pub const Group = struct {
         const full = try self.join(path);
         defer self.app.allocator.free(full);
         try self.app.getWith(middlewares, full, handler);
+    }
+
+    pub fn getNamed(self: Group, name: []const u8, path: []const u8, handler: Handler) !void {
+        const full = try self.join(path);
+        defer self.app.allocator.free(full);
+        try self.app.getNamed(name, full, handler);
+    }
+
+    pub fn postNamed(self: Group, name: []const u8, path: []const u8, handler: Handler) !void {
+        const full = try self.join(path);
+        defer self.app.allocator.free(full);
+        try self.app.postNamed(name, full, handler);
+    }
+
+    pub fn putNamed(self: Group, name: []const u8, path: []const u8, handler: Handler) !void {
+        const full = try self.join(path);
+        defer self.app.allocator.free(full);
+        try self.app.putNamed(name, full, handler);
+    }
+
+    pub fn patchNamed(self: Group, name: []const u8, path: []const u8, handler: Handler) !void {
+        const full = try self.join(path);
+        defer self.app.allocator.free(full);
+        try self.app.patchNamed(name, full, handler);
+    }
+
+    pub fn deleteNamed(self: Group, name: []const u8, path: []const u8, handler: Handler) !void {
+        const full = try self.join(path);
+        defer self.app.allocator.free(full);
+        try self.app.deleteNamed(name, full, handler);
     }
 };

@@ -83,6 +83,8 @@ fn index(ctx: *zynk.Context) !void {
 ## What works
 
 - Radix-tree routing with `:` parameters, groups and per-route middleware (`app.getWith`)
+- Named routes and URL generation: register with `app.getNamed("user", "/users/:id", handler)`
+  and build paths with `ctx.url("user", &.{.{ .name = "id", .value = id }})`
 - Middleware pipeline: logger, CORS, gzip, rate limiting, metrics, CSRF, panic recovery, static files
 - Middleware is per-app: stateless functions go straight to `app.use`, while stateful modules are
   created with the app's allocator and freed by `App.deinit`

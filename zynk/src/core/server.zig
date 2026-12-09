@@ -236,6 +236,8 @@ pub const Server = struct {
             defer ctx.response.deinit();
 
             ctx.io = io;
+            ctx.url_router = @ptrCast(self.router);
+            ctx.url_generate = generateUrl;
             ctx.raw_request = @constCast(&request);
             ctx.request = .{
                 .method = method,
@@ -343,6 +345,16 @@ pub const Server = struct {
         }
     }
 };
+
+fn generateUrl(
+    router: *anyopaque,
+    allocator: std.mem.Allocator,
+    name: []const u8,
+    params: []const context.RouteParam,
+) anyerror![]const u8 {
+    const typed: *const Router = @ptrCast(@alignCast(router));
+    return typed.url(allocator, name, params);
+}
 
 fn freeStringMap(allocator: std.mem.Allocator, map: *std.StringHashMap([]const u8)) void {
     var it = map.iterator();

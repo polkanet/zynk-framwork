@@ -45,6 +45,7 @@ pub const Response = @import("core/context.zig").Response;
 pub const Method = @import("core/context.zig").Method;
 pub const Handler = @import("core/context.zig").Handler;
 pub const MiddlewareFn = @import("core/context.zig").MiddlewareFn;
+pub const RouteParam = @import("core/context.zig").RouteParam;
 
 pub const Router = @import("router/router.zig").Router;
 pub const Match = @import("router/router.zig").Match;

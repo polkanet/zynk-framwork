@@ -13,6 +13,12 @@ pub const Match = struct {
     middlewares: []const Middleware = &.{},
 };
 
+/// A route registered under a name for URL generation.
+pub const NamedRoute = struct {
+    method: Method,
+    pattern: []u8,
+};
+
 const Node = struct {
     prefix: []const u8,
     children: std.ArrayList(*Node),
@@ -65,6 +71,8 @@ pub const Router = struct {
     root: *Node,
     /// Per-route middleware, keyed by handler.
     route_middleware: std.AutoHashMap(Handler, []const Middleware),
+    /// Named routes, used by `url`.
+    names: std.StringHashMap(NamedRoute),
 
     pub fn init(allocator: std.mem.Allocator) !Router {
         const root = try allocator.create(Node);
@@ -73,6 +81,7 @@ pub const Router = struct {
             .allocator = allocator,
             .root = root,
             .route_middleware = std.AutoHashMap(Handler, []const Middleware).init(allocator),
+            .names = std.StringHashMap(NamedRoute).init(allocator),
         };
     }
 
@@ -82,6 +91,13 @@ pub const Router = struct {
         var it = self.route_middleware.valueIterator();
         while (it.next()) |list| self.allocator.free(list.*);
         self.route_middleware.deinit();
+
+        var names = self.names.iterator();
+        while (names.next()) |entry| {
+            self.allocator.free(entry.key_ptr.*);
+            self.allocator.free(entry.value_ptr.pattern);
+        }
+        self.names.deinit();
     }
 
     /// Registers a route that runs `middlewares` before its handler.
@@ -102,6 +118,60 @@ pub const Router = struct {
 
     pub fn middlewaresFor(self: *Router, handler: Handler) []const Middleware {
         return self.route_middleware.get(handler) orelse &.{};
+    }
+
+    /// Registers a route under `name`, making it available to `url`.
+    pub fn addNamed(self: *Router, method: Method, path: []const u8, handler: Handler, name: []const u8) !void {
+        if (self.names.contains(name)) return error.DuplicateRouteName;
+        try self.add(method, path, handler);
+
+        const owned_name = try self.allocator.dupe(u8, name);
+        errdefer self.allocator.free(owned_name);
+        const pattern = try self.allocator.dupe(u8, path);
+        errdefer self.allocator.free(pattern);
+
+        try self.names.put(owned_name, .{ .method = method, .pattern = pattern });
+    }
+
+    /// The pattern registered for `name`, or null.
+    pub fn patternFor(self: *const Router, name: []const u8) ?[]const u8 {
+        const route = self.names.get(name) orelse return null;
+        return route.pattern;
+    }
+
+    /// Builds the path for a named route, substituting `:param` segments and
+    /// percent-encoding their values. The caller owns the returned string.
+    pub fn url(
+        self: *const Router,
+        allocator: std.mem.Allocator,
+        name: []const u8,
+        params: []const context_mod.RouteParam,
+    ) ![]const u8 {
+        const route = self.names.get(name) orelse return error.UnknownRouteName;
+
+        var out: std.ArrayList(u8) = .empty;
+        errdefer out.deinit(allocator);
+        try out.append(allocator, '/');
+
+        var first = true;
+        var it = std.mem.splitScalar(u8, route.pattern, '/');
+        while (it.next()) |seg| {
+            if (seg.len == 0) continue;
+            if (!first) try out.append(allocator, '/');
+            first = false;
+
+            if (seg.len > 1 and seg[0] == ':') {
+                const value = findRouteParam(params, seg[1..]) orelse return error.MissingRouteParam;
+                try appendEncodedSegment(allocator, &out, value);
+            } else if (std.mem.eql(u8, seg, "*")) {
+                const value = findRouteParam(params, "*") orelse return error.MissingRouteParam;
+                try out.appendSlice(allocator, value);
+            } else {
+                try out.appendSlice(allocator, seg);
+            }
+        }
+
+        return out.toOwnedSlice(allocator);
     }
 
     pub fn add(self: *Router, method: Method, path: []const u8, handler: Handler) !void {
@@ -336,6 +406,26 @@ fn hasMatch(router: *Router, method: Method, path: []const u8) bool {
     return false;
 }
 
+fn findRouteParam(params: []const context_mod.RouteParam, name: []const u8) ?[]const u8 {
+    for (params) |param| {
+        if (std.mem.eql(u8, param.name, name)) return param.value;
+    }
+    return null;
+}
+
+fn appendEncodedSegment(allocator: std.mem.Allocator, out: *std.ArrayList(u8), value: []const u8) !void {
+    const hex = "0123456789ABCDEF";
+    for (value) |c| {
+        if (std.ascii.isAlphanumeric(c) or c == '-' or c == '.' or c == '_' or c == '~') {
+            try out.append(allocator, c);
+        } else {
+            try out.append(allocator, '%');
+            try out.append(allocator, hex[c >> 4]);
+            try out.append(allocator, hex[c & 0x0f]);
+        }
+    }
+}
+
 fn commonPrefix(a: []const u8, b: []const u8) []const u8 {
     const len = @min(a.len, b.len);
     var i: usize = 0;
@@ -372,6 +462,42 @@ test "router example multi" {
     try std.testing.expect(hasMatch(&router, .GET, "/about"));
     try std.testing.expect(hasMatch(&router, .GET, "/blog"));
     try std.testing.expect(hasMatch(&router, .GET, "/blog/1"));
+}
+
+test "router generates urls for named routes" {
+    const allocator = std.testing.allocator;
+    var router = try Router.init(allocator);
+    defer router.deinit();
+
+    const handler = struct {
+        fn h(_: *Context) !void {}
+    }.h;
+
+    try router.addNamed(.GET, "/blog/:id", handler, "blog-post");
+
+    const url = try router.url(allocator, "blog-post", &.{
+        .{ .name = "id", .value = "hello world" },
+    });
+    defer allocator.free(url);
+
+    try std.testing.expectEqualStrings("/blog/hello%20world", url);
+    try std.testing.expectEqualStrings("/blog/:id", router.patternFor("blog-post").?);
+}
+
+test "router url errors" {
+    const allocator = std.testing.allocator;
+    var router = try Router.init(allocator);
+    defer router.deinit();
+
+    const handler = struct {
+        fn h(_: *Context) !void {}
+    }.h;
+
+    try std.testing.expectError(error.UnknownRouteName, router.url(allocator, "missing", &.{}));
+
+    try router.addNamed(.GET, "/users/:id", handler, "user");
+    try std.testing.expectError(error.MissingRouteParam, router.url(allocator, "user", &.{}));
+    try std.testing.expectError(error.DuplicateRouteName, router.addNamed(.GET, "/other", handler, "user"));
 }
 
 test "router params" {
