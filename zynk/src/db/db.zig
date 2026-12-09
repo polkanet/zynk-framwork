@@ -1,9 +1,12 @@
 const std = @import("std");
+const sqlite_mod = @import("sqlite.zig");
 
 pub const Error = error{
     UnsupportedScheme,
     NotConnected,
     DriverNotImplemented,
+    InvalidUrl,
+    SqliteUnavailable,
 };
 
 /// Compatibility wrapper around an allocating writer, so the query builders can
@@ -36,10 +39,11 @@ pub const Database = struct {
     allocator: std.mem.Allocator,
     connection: Connection,
     url: ?[]const u8 = null,
+    connection_error: ?[]u8 = null,
 
     pub const Connection = union(enum) {
         none: void,
-        sqlite: void,
+        sqlite: *sqlite_mod.Sqlite,
         postgres: void,
         mysql: void,
     };
@@ -52,52 +56,108 @@ pub const Database = struct {
     }
 
     pub fn deinit(self: *Database) void {
-        if (self.url) |url| self.allocator.free(url);
-        self.url = null;
+        self.disconnect();
     }
 
     pub fn isConnected(self: *const Database) bool {
         return self.url != null;
     }
 
-    /// Records a connection URL. The SQL drivers themselves are not shipped
-    /// yet, so `query` and `exec` report `Error.DriverNotImplemented`.
+    /// Connects to `url`.
+    ///
+    /// `sqlite://` (and `file://`) open an embedded SQLite database through
+    /// the system library. `postgres://` and `mysql://` are recognised but
+    /// their drivers are not implemented yet; `query` and `exec` on them
+    /// return `Error.DriverNotImplemented`.
     pub fn connect(self: *Database, url: []const u8) Error!void {
         const scheme = if (std.mem.indexOfScalar(u8, url, ':')) |i| url[0..i] else url;
-        self.connection = if (std.mem.eql(u8, scheme, "sqlite") or std.mem.eql(u8, scheme, "file"))
-            .{ .sqlite = {} }
+        const kind: enum { sqlite, postgres, mysql } = if (std.mem.eql(u8, scheme, "sqlite") or std.mem.eql(u8, scheme, "file"))
+            .sqlite
         else if (std.mem.eql(u8, scheme, "postgres") or std.mem.eql(u8, scheme, "postgresql"))
-            .{ .postgres = {} }
+            .postgres
         else if (std.mem.eql(u8, scheme, "mysql"))
-            .{ .mysql = {} }
+            .mysql
         else
             return Error.UnsupportedScheme;
 
-        if (self.url) |old| self.allocator.free(old);
-        self.url = std.fmt.allocPrint(self.allocator, "{s}", .{url}) catch return Error.NotConnected;
+        self.disconnect();
+
+        const owned_url = std.fmt.allocPrint(self.allocator, "{s}", .{url}) catch return Error.NotConnected;
+        errdefer self.allocator.free(owned_url);
+
+        switch (kind) {
+            .sqlite => {
+                const path = sqlitePath(url);
+                if (path.len == 0) return Error.InvalidUrl;
+                const driver = sqlite_mod.Sqlite.open(self.allocator, path) catch |err| {
+                    self.connection_error = std.fmt.allocPrint(self.allocator, "sqlite: {s}", .{@errorName(err)}) catch null;
+                    return Error.SqliteUnavailable;
+                };
+                self.connection = .{ .sqlite = driver };
+            },
+            .postgres => self.connection = .{ .postgres = {} },
+            .mysql => self.connection = .{ .mysql = {} },
+        }
+
+        self.url = owned_url;
     }
 
+    /// Runs the first statement in `sql` and returns its rows.
     pub fn query(self: *Database, sql: []const u8) !QueryResult {
-        _ = sql;
-        if (!self.isConnected()) return Error.NotConnected;
-        return Error.DriverNotImplemented;
+        switch (self.connection) {
+            .none => return Error.NotConnected,
+            .sqlite => |driver| return driver.query(sql),
+            .postgres, .mysql => return Error.DriverNotImplemented,
+        }
     }
 
+    /// Runs one or more statements, discarding any rows.
     pub fn exec(self: *Database, sql: []const u8) !void {
-        _ = sql;
-        if (!self.isConnected()) return Error.NotConnected;
-        return Error.DriverNotImplemented;
+        switch (self.connection) {
+            .none => return Error.NotConnected,
+            .sqlite => |driver| return driver.exec(sql),
+            .postgres, .mysql => return Error.DriverNotImplemented,
+        }
+    }
+
+    /// The last driver error, when the driver exposes one.
+    pub fn lastErrorMessage(self: *const Database) ?[]const u8 {
+        switch (self.connection) {
+            .sqlite => |driver| if (driver.errorMessage()) |message| return message,
+            else => {},
+        }
+        return self.connection_error;
+    }
+
+    fn disconnect(self: *Database) void {
+        switch (self.connection) {
+            .sqlite => |driver| driver.close(),
+            else => {},
+        }
+        self.connection = .{ .none = {} };
+
+        if (self.url) |url| self.allocator.free(url);
+        self.url = null;
+        if (self.connection_error) |message| self.allocator.free(message);
+        self.connection_error = null;
     }
 };
 
-pub const QueryResult = struct {
-    rows: [][]const u8 = &.{},
-    columns: [][]const u8 = &.{},
+/// Extracts the filesystem path (or `:memory:`) from a sqlite URL.
+fn sqlitePath(url: []const u8) []const u8 {
+    const colon = std.mem.indexOfScalar(u8, url, ':') orelse return "";
+    var rest = url[colon + 1 ..];
+    if (std.mem.startsWith(u8, rest, "//")) rest = rest[2..];
+    if (std.mem.indexOfScalar(u8, rest, '?')) |query_start| rest = rest[0..query_start];
 
-    pub fn deinit(self: *QueryResult) void {
-        _ = self;
-    }
-};
+    // `sqlite:///C:/data.db` means `C:/data.db` on Windows.
+    if (rest.len >= 3 and rest[0] == '/' and std.ascii.isAlphabetic(rest[1]) and rest[2] == ':')
+        rest = rest[1..];
+
+    return rest;
+}
+
+pub const QueryResult = sqlite_mod.QueryResult;
 
 pub const WhereClause = struct {
     column: []const u8,

@@ -91,12 +91,16 @@ fn index(ctx: *zynk.Context) !void {
 - WebSocket upgrade
 - JWT signing/verification, sessions and `requireAuth`
 - SQL query builders (select/insert/update/delete)
+- Embedded SQLite driver: `Database.connect("sqlite://app.db")` loads the system
+  `sqlite3` library at runtime and executes `query`/`exec` on it
 - Operational endpoints in the example: `/health`, `/metrics`, `/robots.txt`, `/sitemap.xml`
 
 ## Known limitations
 
-- No database driver yet: `Database.connect` records a URL, `query`/`exec` return
-  `error.DriverNotImplemented`.
+- The PostgreSQL and MySQL drivers are not implemented: connecting records the URL and
+  `query`/`exec` return `error.DriverNotImplemented`.
+- The SQLite driver needs a system `sqlite3` library at runtime (`winsqlite3.dll` on Windows);
+  it is loaded when a `sqlite://` database is opened.
 - WebSocket sessions are detached threads and are not tracked for shutdown.
 - `app.stop()` closes the listening socket, but no signal handler is installed, so Ctrl+C ends the
   process without draining in-flight requests.

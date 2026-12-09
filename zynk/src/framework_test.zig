@@ -241,16 +241,62 @@ test "delete builder renders SQL" {
     try std.testing.expectEqualStrings("DELETE FROM sessions WHERE expired = true", sql);
 }
 
-test "database rejects unknown schemes" {
+test "database rejects unknown schemes and missing paths" {
     const allocator = std.testing.allocator;
     var database = db.Database.init(allocator);
     defer database.deinit();
 
     try std.testing.expectError(error.UnsupportedScheme, database.connect("oracle://localhost/db"));
+    try std.testing.expectError(error.InvalidUrl, database.connect("sqlite://"));
 
-    try database.connect("sqlite://./data.db");
+    // Recognised, but the network drivers are still stubs.
+    try database.connect("postgres://localhost/app");
     try std.testing.expect(database.isConnected());
     try std.testing.expectError(error.DriverNotImplemented, database.query("SELECT 1"));
+}
+
+test "sqlite driver executes SQL and returns rows" {
+    const allocator = std.testing.allocator;
+    var database = db.Database.init(allocator);
+    defer database.deinit();
+
+    try database.connect("sqlite://:memory:");
+    try std.testing.expect(database.isConnected());
+
+    try database.exec(
+        \\CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
+        \\INSERT INTO users (name) VALUES ('Ada'), ('Grace');
+    );
+
+    var result = try database.query("SELECT id, name FROM users ORDER BY id");
+    defer result.deinit();
+
+    try std.testing.expectEqual(@as(usize, 2), result.columns.len);
+    try std.testing.expectEqualStrings("id", result.columns[0]);
+    try std.testing.expectEqualStrings("name", result.columns[1]);
+
+    try std.testing.expectEqual(@as(usize, 2), result.rows.len);
+    try std.testing.expectEqualStrings("1", result.rows[0][0]);
+    try std.testing.expectEqualStrings("Ada", result.rows[0][1]);
+    try std.testing.expectEqualStrings("2", result.rows[1][0]);
+    try std.testing.expectEqualStrings("Grace", result.rows[1][1]);
+}
+
+test "sqlite driver updates rows and reports failures" {
+    const allocator = std.testing.allocator;
+    var database = db.Database.init(allocator);
+    defer database.deinit();
+
+    try database.connect("sqlite://:memory:");
+    try database.exec("CREATE TABLE counters (value INTEGER); INSERT INTO counters VALUES (1);");
+    try database.exec("UPDATE counters SET value = 2;");
+
+    var result = try database.query("SELECT value FROM counters");
+    defer result.deinit();
+    try std.testing.expectEqualStrings("2", result.rows[0][0]);
+
+    try std.testing.expectError(error.SqliteQueryFailed, database.query("SELECT * FROM missing_table"));
+    try std.testing.expect(database.lastErrorMessage() != null);
 }
 
 test "metrics render prometheus text" {
