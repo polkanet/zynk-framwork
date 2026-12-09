@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>About — Zynk</title>
+<meta name="description" content="About Zynk, a web framework for the Zig programming language.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="nav"><div class="nav-inner">
+  <a class="brand" href="/">Zynk<span class="ver">0.1.0</span></a>
+  <nav class="nav-links"><a href="/docs">Docs</a><a href="/blog">Blog</a><a href="/about" aria-current="page">About</a></nav>
+</div></header>
+<main id="main">
+  <div class="wrap page">
+    <div class="page-head">
+      <p class="eyebrow">About</p>
+      <h1>Zynk</h1>
+      <p class="lede">A web framework for Zig, built on the standard library alone.</p>
+    </div>
+    <div class="prose">
+      <p>Zynk collects the parts a web application needs — routing, a middleware chain, server-rendered HTML, JSON handling — into one small package. There is no transpiler, no package tree and no runtime to ship: the compiler produces a static binary.</p>
+      <h2>Design</h2>
+      <ul>
+        <li>No third-party dependencies; the standard library is the whole foundation.</li>
+        <li>Middleware is a function, a route is a function, a response is a call on the context.</li>
+        <li>Handlers are checked at compile time, so type errors appear before the app runs.</li>
+        <li>Auth, database queries, templates and WebSockets are included rather than bolted on.</li>
+      </ul>
+      <h2>How a request is handled</h2>
+      <p>A request enters the server loop, passes through the middleware chain, and reaches the router, which walks a radix tree to select a handler. The handler writes into the response buffer, and the server writes it back to the socket.</p>
+      <h2>Status</h2>
+      <p>Version 0.1.0. The router, middleware, templates and JSON handling are in use; the newer modules are still settling. The example application on this site is the reference implementation.</p>
+      <div class="actions">
+        <a class="link-arrow" href="/docs">Read the docs →</a>
+        <a class="link-arrow" href="/blog">Blog</a>
+      </div>
+    </div>
+  </div>
+</main>
+<footer class="footer"><div class="footer-inner">
+  <a class="brand" href="/">Zynk</a>
+  <nav class="links"><a href="/">Home</a><a href="/docs">Docs</a><a href="/blog">Blog</a></nav>
+</div></footer>
+</body>
+</html>

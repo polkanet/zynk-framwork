@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ title }} — Zynk</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="nav"><div class="nav-inner">
+  <a class="brand" href="/">Zynk</a>
+  <nav class="nav-links"><a href="/docs">Docs</a><a href="/blog" aria-current="page">Blog</a><a href="/about">About</a></nav>
+</div></header>
+<main id="main">
+  <div class="wrap page">
+    <div class="page-head">
+      <p class="eyebrow">Post {{ post_id }}</p>
+      <h1>{{ title }}</h1>
+      <p class="lede">{{ lead }}</p>
+    </div>
+    <div class="prose">
+      <p>Zynk keeps the core small: a request is a struct, a handler fills a response, and the server loop does the rest. There is no hidden lifecycle to learn.</p>
+      <h2>One route</h2>
+      <p>Register a handler and return HTML from the context. The response buffer is owned by the server and reset after each request.</p>
+      <div class="code"><div class="bar">src/main.zig</div>
+<pre><code><span class="tk-k">try</span> app.get(<span class="tk-s">"/"</span>, index);
+
+<span class="tk-k">fn</span> index(ctx: *zynk.Context) !<span class="tk-t">void</span> {
+    <span class="tk-k">try</span> ctx.html(<span class="tk-s">"&lt;h1&gt;Hello, Zynk&lt;/h1&gt;"</span>);
+}}</code></pre></div>
+      <h2>Then structure</h2>
+      <p>Middleware, route groups and templates are additive. Each is a single call, and none of them change how handlers are written.</p>
+    </div>
+    <div class="actions">
+      <a class="link-arrow" href="/blog">← All posts</a>
+      <a class="link-arrow" href="/docs">Docs</a>
+    </div>
+  </div>
+</main>
+</body>
+</html>

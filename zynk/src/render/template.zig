@@ -9,6 +9,8 @@ dir: []const u8,
 /// I/O implementation used to read template files. `render` takes it from
 /// the context when unset; direct `load` calls need it to be set.
 io: ?std.Io = null,
+/// Guards the shared template cache, which request threads read and fill.
+mutex: std.Io.Mutex = .init,
 
 pub const Engine = @This();
 
@@ -37,6 +39,9 @@ pub fn load(self: *Engine, name: []const u8) ![]const u8 {
 }
 
 fn loadWithIo(self: *Engine, io: std.Io, name: []const u8) ![]const u8 {
+    self.mutex.lockUncancelable(io);
+    defer self.mutex.unlock(io);
+
     if (self.templates.get(name)) |cached| return cached;
     const path = try std.fs.path.join(self.allocator, &.{ self.dir, name });
     defer self.allocator.free(path);

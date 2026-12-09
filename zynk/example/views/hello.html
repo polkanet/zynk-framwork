@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hello, {{ name }} — Zynk</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="nav"><div class="nav-inner">
+  <a class="brand" href="/">Zynk</a>
+  <nav class="nav-links"><a href="/docs">Docs</a><a href="/blog">Blog</a><a href="/about">About</a></nav>
+</div></header>
+<main id="main">
+  <div class="wrap page">
+    <div class="page-head">
+      <p class="eyebrow">Path parameter</p>
+      <h1>Hello, {{ name }}</h1>
+      <p class="lede">The <code>:name</code> segment was matched by the router and read with <code>ctx.param</code>.</p>
+    </div>
+    <div class="code"><div class="bar">GET /hello/:name</div>
+<pre><code><span class="tk-k">const</span> name = ctx.param(<span class="tk-s">"name"</span>) <span class="tk-k">orelse</span> <span class="tk-s">"world"</span>;</code></pre></div>
+    <div class="actions">
+      <a class="link-arrow" href="/docs#params">Parameters in the docs →</a>
+      <a class="link-arrow" href="/">Back home</a>
+    </div>
+  </div>
+</main>
+</body>
+</html>

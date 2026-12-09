@@ -54,7 +54,10 @@ zynk/
     realtime/websocket.zig
     cli/cli.zig         project scaffolding
     framework_test.zig  unit tests for the modules above
-  example/src/main.zig  the site you get with `zig build run`
+  example/
+    src/main.zig        routes and handlers for the site you get with `zig build run`
+    views/              HTML pages rendered by the template engine
+    public/             CSS, JS and image assets served from disk
 ```
 
 ## A minimal app

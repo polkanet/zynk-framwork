@@ -1,13 +1,190 @@
 <!DOCTYPE html>
-<html>
-<head><title>Zynk SSR</title><link rel="stylesheet" href="/style.css"></head>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zynk — a web framework for Zig</title>
+<meta name="description" content="Zynk is a web framework for the Zig programming language: routing, middleware and server-rendered HTML on top of the standard library.">
+<meta property="og:title" content="Zynk — a web framework for Zig">
+<meta property="og:description" content="Routing, middleware and server-rendered HTML on top of the Zig standard library. One static binary, no dependencies.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
 <body>
-  <nav><a href="/">Home</a></nav>
-  <main>
-    <div class="card">
-      <h1>Zynk SSR Template</h1>
-      <p>Rendered with the Zynk template engine.</p>
-    </div>
-  </main>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="/">Zynk<span class="ver">0.1.0</span></a>
+    <nav class="nav-links">
+      <a href="/docs">Docs</a>
+      <a href="/blog">Blog</a>
+      <a href="/about">About</a>
+    </nav>
+  </div>
+</header>
+<main id="main">
+  <div class="wrap">
+    <section class="hero">
+      <h1>A web framework for Zig.</h1>
+      <p class="lede">Zynk gives you routing, middleware and server-rendered HTML on top of the Zig standard library. One static binary, no third-party dependencies.</p>
+      <div class="actions">
+        <a class="btn" href="/docs">Read the docs</a>
+        <a class="link-arrow" href="#live">Live routes →</a>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="code">
+        <div class="bar">src/main.zig</div>
+<pre><code><span class="tk-k">const</span> zynk = @import(<span class="tk-s">"zynk"</span>);
+
+<span class="tk-k">pub fn</span> main() !<span class="tk-t">void</span> {
+    <span class="tk-k">var</span> app = <span class="tk-k">try</span> zynk.App.init(allocator);
+    <span class="tk-k">defer</span> app.deinit();
+
+    <span class="tk-k">try</span> app.get(<span class="tk-s">"/"</span>, index);
+    <span class="tk-k">try</span> app.listen(<span class="tk-n">3000</span>);
+}</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="section-head">
+        <p class="eyebrow">Overview</p>
+        <h2>What's in the box</h2>
+      </div>
+      <div class="items">
+        <div class="item">
+          <h3>Router</h3>
+          <p>A radix tree matches static, parameterised and grouped routes in one pass. Segments are read with <code>ctx.param</code> and <code>ctx.query</code>.</p>
+        </div>
+        <div class="item">
+          <h3>Middleware</h3>
+          <p>Logger, CORS, compression, rate limiting, metrics, CSRF, recovery and static files, composed with <code>app.use</code>.</p>
+        </div>
+        <div class="item">
+          <h3>Templates</h3>
+          <p>Server-rendered HTML with variables, conditionals, loops, includes and blocks. Files are read and cached at runtime.</p>
+        </div>
+        <div class="item">
+          <h3>JSON and forms</h3>
+          <p><code>ctx.json</code> writes a response; <code>ctx.jsonBody</code> and <code>ctx.formBody</code> parse what came in.</p>
+        </div>
+        <div class="item">
+          <h3>WebSockets</h3>
+          <p>Upgrade a route and exchange messages from the same process, on the same port.</p>
+        </div>
+        <div class="item">
+          <h3>Auth and data</h3>
+          <p>JWT signing with <code>requireAuth</code> guards, plus a SQL query builder.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="modules">
+      <div class="section-head">
+        <p class="eyebrow">Modules</p>
+        <h2>Exported from one import</h2>
+      </div>
+      <ul class="mods">
+        <li><b>zynk.App</b><span>routes, groups, listen</span></li>
+        <li><b>zynk.Context</b><span>params, query, bodies</span></li>
+        <li><b>zynk.Router</b><span>radix tree</span></li>
+        <li><b>zynk.Template</b><span>SSR engine</span></li>
+        <li><b>zynk.logger</b><span>request log</span></li>
+        <li><b>zynk.cors</b><span>cross-origin</span></li>
+        <li><b>zynk.compression</b><span>gzip</span></li>
+        <li><b>zynk.rateLimit</b><span>per-client limits</span></li>
+        <li><b>zynk.metrics</b><span>counters</span></li>
+        <li><b>zynk.csrf</b><span>token checks</span></li>
+        <li><b>zynk.recovery</b><span>panic handler</span></li>
+        <li><b>zynk.staticFile</b><span>file serving</span></li>
+        <li><b>zynk.JWT</b><span>tokens, requireAuth</span></li>
+        <li><b>zynk.Database</b><span>query builder</span></li>
+        <li><b>zynk.WebSocket</b><span>realtime</span></li>
+        <li><b>zynk.cli</b><span>toolkit</span></li>
+      </ul>
+    </section>
+
+    <section class="section" id="quickstart">
+      <div class="section-head">
+        <p class="eyebrow">Quickstart</p>
+        <h2>Run the example</h2>
+      </div>
+      <div class="steps">
+        <div class="step">
+          <span class="n">01</span>
+          <div>
+            <h3>Build and serve</h3>
+            <p>From the repository root, with Zig 0.17 installed.</p>
+            <div class="terminal"><span class="p">$</span> zig build run<br><span class="c">Listening on http://0.0.0.0:3000</span></div>
+          </div>
+        </div>
+        <div class="step">
+          <span class="n">02</span>
+          <div>
+            <h3>Add a route</h3>
+            <p>A handler writes into the response through the context.</p>
+            <div class="code"><div class="bar">src/main.zig</div><pre><code><span class="tk-k">try</span> app.get(<span class="tk-s">"/hello/:name"</span>, hello);
+
+<span class="tk-k">fn</span> hello(ctx: *zynk.Context) !<span class="tk-t">void</span> {
+    <span class="tk-k">const</span> name = ctx.param(<span class="tk-s">"name"</span>) <span class="tk-k">orelse</span> <span class="tk-s">"world"</span>;
+    <span class="tk-k">try</span> ctx.html(<span class="tk-s">"&lt;h1&gt;Hello&lt;/h1&gt;"</span>);
+}</code></pre></div>
+          </div>
+        </div>
+        <div class="step">
+          <span class="n">03</span>
+          <div>
+            <h3>Run the tests</h3>
+            <p>Unit and router tests share the same build file.</p>
+            <div class="terminal"><span class="p">$</span> zig build test</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="live">
+      <div class="section-head">
+        <p class="eyebrow">Example</p>
+        <h2>Live routes</h2>
+        <p>This site is served by the example app in <code>zynk/example</code>.</p>
+      </div>
+      <div class="rows">
+        <a href="/hello/Zynk"><span class="m">GET</span><span class="path">/hello/:name</span><span class="note">path parameter</span></a>
+        <a href="/api/json"><span class="m">GET</span><span class="path">/api/json</span><span class="note">JSON</span></a>
+        <a href="/api/users/42"><span class="m">GET</span><span class="path">/api/users/:id</span><span class="note">JSON</span></a>
+        <a href="/api/v1/status"><span class="m">GET</span><span class="path">/api/v1/status</span><span class="note">route group</span></a>
+        <a href="/api/v1/echo/hello"><span class="m">GET</span><span class="path">/api/v1/echo/:msg</span><span class="note">route group</span></a>
+        <a href="/blog"><span class="m">GET</span><span class="path">/blog</span><span class="note">rendered HTML</span></a>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <p class="eyebrow">Documentation</p>
+        <h2>Install, route, render</h2>
+        <p>The guide covers module setup, routing, middleware, the context API, templates and JSON handlers.</p>
+      </div>
+      <a class="link-arrow" href="/docs">Read the docs →</a>
+    </section>
+  </div>
+</main>
+<footer class="footer">
+  <div class="footer-inner">
+    <a class="brand" href="/">Zynk<span class="ver">0.1.0</span></a>
+    <span>Zig 0.17</span>
+    <nav class="links">
+      <a href="/docs">Docs</a>
+      <a href="/blog">Blog</a>
+      <a href="/about">About</a>
+      <a href="/api/json">API</a>
+    </nav>
+  </div>
+</footer>
 </body>
 </html>

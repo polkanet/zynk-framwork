@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Docs — Zynk</title>
+<meta name="description" content="Zynk documentation: module setup, routing, middleware, the context API, templates and JSON handlers.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="/">Zynk<span class="ver">0.1.0</span></a>
+    <nav class="nav-links">
+      <a href="/docs" aria-current="page">Docs</a>
+      <a href="/blog">Blog</a>
+      <a href="/about">About</a>
+    </nav>
+  </div>
+</header>
+<main id="main">
+  <div class="wrap docs">
+    <aside class="docs-side">
+      <p class="label">Guide</p>
+      <ul>
+        <li><a href="#install">Installation</a></li>
+        <li><a href="#app">App</a></li>
+        <li><a href="#routing">Routing</a></li>
+        <li><a href="#params">Parameters</a></li>
+        <li><a href="#groups">Groups</a></li>
+        <li><a href="#middleware">Middleware</a></li>
+        <li><a href="#context">Context</a></li>
+        <li><a href="#templates">Templates</a></li>
+        <li><a href="#json">JSON and forms</a></li>
+        <li><a href="#more">Auth, data, realtime</a></li>
+        <li><a href="#errors">Errors and 404s</a></li>
+        <li><a href="#ops">Operations</a></li>
+        <li><a href="#run">Build and run</a></li>
+      </ul>
+    </aside>
+    <div class="prose">
+      <div class="page-head">
+        <p class="eyebrow">Documentation</p>
+        <h1>Build a web app in Zig</h1>
+        <p class="lede">Zynk adds routing, middleware and rendering to the Zig standard library. This guide covers the API you use day to day.</p>
+      </div>
+
+      <h2 id="install">Installation</h2>
+      <p>Zynk targets Zig 0.17 and has no third-party dependencies. Add it as a module in your <code>build.zig</code>, pointing at <code>zynk/src/zynk.zig</code>:</p>
+      <div class="code"><div class="bar">build.zig</div>
+<pre><code><span class="tk-k">const</span> zynk_mod = b.createModule(.{ .root_source_file = b.path(<span class="tk-s">"zynk/src/zynk.zig"</span>) });
+
+<span class="tk-k">const</span> exe = b.addExecutable(.{
+    .name = <span class="tk-s">"my-app"</span>,
+    .root_module = b.createModule(.{
+        .root_source_file = b.path(<span class="tk-s">"src/main.zig"</span>),
+        .imports = &amp;.{.{ .name = <span class="tk-s">"zynk"</span>, .module = zynk_mod }},
+    }),
+});</code></pre></div>
+
+      <h2 id="app">App</h2>
+      <p>Create an <code>App</code> with an allocator, register routes, then call <code>listen</code>. <code>listenOn</code> takes an explicit host.</p>
+      <div class="code"><div class="bar">src/main.zig</div>
+<pre><code><span class="tk-k">pub fn</span> main() !<span class="tk-t">void</span> {
+    <span class="tk-k">var</span> app = <span class="tk-k">try</span> zynk.App.init(std.heap.page_allocator);
+    <span class="tk-k">defer</span> app.deinit();
+
+    <span class="tk-k">try</span> app.get(<span class="tk-s">"/"</span>, index);
+    <span class="tk-k">try</span> app.listen(<span class="tk-n">3000</span>);
+}</code></pre></div>
+
+      <h2 id="routing">Routing</h2>
+      <p>Routes live in a radix tree and are matched in a single pass. Each method has a shorthand: <code>get</code>, <code>post</code>, <code>put</code>, <code>patch</code>, <code>delete</code>.</p>
+      <div class="code"><div class="bar">routes</div>
+<pre><code><span class="tk-k">try</span> app.get(<span class="tk-s">"/"</span>, index);
+<span class="tk-k">try</span> app.post(<span class="tk-s">"/api/users"</span>, createUser);
+<span class="tk-k">try</span> app.delete(<span class="tk-s">"/api/users/:id"</span>, deleteUser);</code></pre></div>
+
+      <h2 id="params">Parameters</h2>
+      <p>Segments prefixed with <code>:</code> become parameters. Read them with <code>ctx.param</code>, and query strings with <code>ctx.query</code>.</p>
+      <div class="code"><div class="bar">handler</div>
+<pre><code><span class="tk-k">fn</span> hello(ctx: *zynk.Context) !<span class="tk-t">void</span> {
+    <span class="tk-k">const</span> name = ctx.param(<span class="tk-s">"name"</span>) <span class="tk-k">orelse</span> <span class="tk-s">"world"</span>;
+    <span class="tk-k">const</span> polite = ctx.query(<span class="tk-s">"polite"</span>) != <span class="tk-k">null</span>;
+    <span class="tk-k">try</span> ctx.html(<span class="tk-s">"&lt;h1&gt;Hello&lt;/h1&gt;"</span>);
+}</code></pre></div>
+
+      <h2 id="groups">Groups</h2>
+      <p>A group prefixes every route registered on it.</p>
+      <div class="code"><div class="bar">routes</div>
+<pre><code><span class="tk-k">var</span> api = app.group(<span class="tk-s">"/api/v1"</span>);
+<span class="tk-k">try</span> api.get(<span class="tk-s">"/status"</span>, status);
+<span class="tk-k">try</span> api.get(<span class="tk-s">"/echo/:msg"</span>, echo);</code></pre></div>
+
+      <h2 id="middleware">Middleware</h2>
+      <p>Middleware wraps the request and can run work before or after the handler. Register it once with <code>app.use</code>.</p>
+      <div class="code"><div class="bar">src/main.zig</div>
+<pre><code><span class="tk-k">try</span> app.use(zynk.logger); <span class="tk-c">// stateless</span>
+<span class="tk-k">try</span> app.use(<span class="tk-k">try</span> zynk.cors.init(allocator, .{}));
+<span class="tk-k">try</span> app.use(<span class="tk-k">try</span> zynk.recovery.init(allocator, .{}));   <span class="tk-c">// catch panics</span>
+<span class="tk-k">try</span> app.use(<span class="tk-k">try</span> zynk.compression.init(allocator, .{})); <span class="tk-c">// gzip</span>
+<span class="tk-k">try</span> app.use(metrics.middleware()); <span class="tk-c">// counters</span></code></pre></div>
+      <p>Stateful middleware is an instance: its config, buckets or counters live in a struct created with
+      your allocator, and the app frees it in <code>deinit</code>. Two apps in one process never share limits or counters.</p>
+      <p>Also available: <code>zynk.rateLimit</code>, <code>zynk.csrf</code> and <code>zynk.staticFile</code>, each with the same <code>init</code> shape.</p>
+
+      <h3>Per-route middleware</h3>
+      <p>Routes can carry their own middleware, which runs after the app-wide ones:</p>
+      <div class="code"><div class="bar">src/main.zig</div>
+<pre><code><span class="tk-k">const</span> guard = <span class="tk-k">try</span> zynk.auth.require(allocator, .{ .secret = secret });
+<span class="tk-k">try</span> app.getWith(&amp;.{guard}, <span class="tk-s">"/admin"</span>, adminDashboard);</code></pre></div>
+
+      <h2 id="context">Context</h2>
+      <p>Every handler receives a <code>*zynk.Context</code> holding the request, the response and an allocator that is reset per request.</p>
+      <ul>
+        <li><code>ctx.text</code>, <code>ctx.html</code>, <code>ctx.json</code> — response bodies</li>
+        <li><code>ctx.status</code>, <code>ctx.redirect</code>, <code>ctx.response.setHeader</code> — status and headers</li>
+        <li><code>ctx.param</code>, <code>ctx.query</code>, <code>ctx.header</code> — request data</li>
+        <li><code>ctx.jsonBody</code>, <code>ctx.formBody</code> — parsed bodies</li>
+        <li><code>ctx.sendFile</code> — a file with a guessed content type</li>
+      </ul>
+
+      <h2 id="templates">Templates</h2>
+      <p>The template engine reads files from a directory and caches them. It supports variables, <code>&#123;% if %}</code>, <code>&#123;% for %}</code>, <code>&#123;% include %}</code> and <code>&#123;% block %}</code>.</p>
+      <div class="code"><div class="bar">views/index.html</div>
+<pre><code>&lt;h1&gt;Hello {name}&lt;/h1&gt;
+&#123;% if admin %}
+  &lt;p&gt;Welcome back&lt;/p&gt;
+&#123;% endif %}</code></pre></div>
+      <p>Values are HTML-escaped by default; add <code>|raw</code> inside the braces to insert markup. Handlers can pass
+      data to a template with <code>renderVars</code>, or one value at a time with <code>ctx.setLocal</code>.</p>
+      <div class="note">Rendering happens per request, so values are also read from the params and query string of the current context.</div>
+
+      <h2 id="json">JSON and forms</h2>
+      <p>Responses use the std JSON writer; request bodies go through <code>std.json.parseFromSlice</code>.</p>
+      <div class="code"><div class="bar">handler</div>
+<pre><code><span class="tk-k">fn</span> status(ctx: *zynk.Context) !<span class="tk-t">void</span> {
+    <span class="tk-k">try</span> ctx.json(.{ .status = <span class="tk-s">"ok"</span>, .service = <span class="tk-s">"api-v1"</span> });
+}
+
+<span class="tk-k">const</span> Payload = <span class="tk-k">struct</span> { name: []<span class="tk-k">const</span> u8 };
+<span class="tk-k">const</span> body = <span class="tk-k">try</span> ctx.jsonBody(Payload);</code></pre></div>
+
+      <h2 id="more">Auth, data, realtime</h2>
+      <p>Alongside routing, the framework exports a few larger modules:</p>
+      <ul>
+        <li><code>zynk.JWT</code> for signing and verifying, <code>try zynk.auth.require(allocator, .{ .secret = keys })</code>
+          to guard routes; verified claims land in <code>ctx.auth_subject</code></li>
+        <li><code>zynk.Database</code> and <code>zynk.QueryBuilder</code> — build SQL queries</li>
+        <li><code>zynk.WebSocket</code> — upgrade a route and exchange messages</li>
+        <li><code>zynk.cli</code> — scaffold, run and generate project code</li>
+      </ul>
+
+      <h2 id="errors">Errors and 404s</h2>
+      <p>Handlers that return an error produce a 500 response. Both the error page and the not-found page
+      are replaceable with plain handlers:</p>
+      <div class="code"><div class="bar">src/main.zig</div>
+<pre><code>app.notFound(notFoundPage);
+app.onError(errorPage);</code></pre></div>
+
+      <h2 id="ops">Operations</h2>
+      <p>The example app exposes a few endpoints for monitoring and crawlers:</p>
+      <ul>
+        <li><code>/health</code> — liveness check</li>
+        <li><code>/metrics</code> — Prometheus text exposition</li>
+        <li><code>/robots.txt</code> and <code>/sitemap.xml</code></li>
+      </ul>
+
+      <h2 id="run">Build and run</h2>
+      <p>From the repository root:</p>
+      <div class="terminal"><span class="p">$</span> zig build        <span class="c"># library and example</span><br><span class="p">$</span> zig build run    <span class="c"># serve the example on :3000</span><br><span class="p">$</span> zig build test   <span class="c"># unit tests</span></div>
+      <div class="note">Deployment is a single static binary: copy <code>zig-out/bin/zynk-example.exe</code> and run it.</div>
+    </div>
+  </div>
+</main>
+<footer class="footer">
+  <div class="footer-inner">
+    <a class="brand" href="/">Zynk</a>
+    <nav class="links">
+      <a href="/">Home</a>
+      <a href="/blog">Blog</a>
+      <a href="/about">About</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
