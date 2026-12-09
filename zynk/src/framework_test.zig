@@ -321,6 +321,99 @@ test "cors lists configured methods" {
     try std.testing.expect(std.mem.indexOf(u8, methods, "DELETE") != null);
 }
 
+test "sendFile reads a file and infers its content type" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    try tmp.dir.writeFile(io, .{ .sub_path = "note.txt", .data = "file helper works" });
+
+    var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path_len = try tmp.dir.realPath(io, &path_buf);
+    const path = try std.fmt.allocPrint(std.testing.allocator, "{s}{c}note.txt", .{ path_buf[0..path_len], std.fs.path.sep });
+    defer std.testing.allocator.free(path);
+
+    var ctx = newCtx(std.testing.allocator);
+    defer freeCtx(&ctx);
+    ctx.io = io;
+
+    try ctx.sendFile(path);
+    try std.testing.expectEqualStrings("file helper works", ctx.response.body.items);
+    try std.testing.expectEqualStrings(
+        "text/plain; charset=utf-8",
+        ctx.response.headers.get("content-type").?,
+    );
+}
+
+test "sendFile reports a missing file" {
+    var ctx = newCtx(std.testing.allocator);
+    defer freeCtx(&ctx);
+    ctx.io = std.testing.io;
+
+    try std.testing.expectError(error.FileNotFound, ctx.sendFile("zynk-missing-file.txt"));
+}
+
+test "sendFile needs an Io implementation" {
+    var ctx = newCtx(std.testing.allocator);
+    defer freeCtx(&ctx);
+
+    try std.testing.expectError(error.IoNotAvailable, ctx.sendFile("build.zig"));
+}
+
+test "static middleware serves files from its root" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    try tmp.dir.writeFile(io, .{ .sub_path = "app.js", .data = "console.log('zynk');" });
+
+    var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const root_len = try tmp.dir.realPath(io, &path_buf);
+    const root = try allocator.dupe(u8, path_buf[0..root_len]);
+    defer allocator.free(root);
+
+    const middleware = try @import("middleware/static.zig").init(allocator, .{ .root = root });
+    defer if (middleware.destroy) |destroy| destroy(middleware.state);
+
+    var ctx = newCtx(allocator);
+    defer freeCtx(&ctx);
+    ctx.io = io;
+    ctx.request.path = "/static/app.js";
+
+    try middleware.run(&ctx, noop);
+    try std.testing.expectEqualStrings("console.log('zynk');", ctx.response.body.items);
+    try std.testing.expectEqualStrings(
+        "application/javascript; charset=utf-8",
+        ctx.response.headers.get("content-type").?,
+    );
+}
+
+test "template renders a file using the request Io" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    try tmp.dir.writeFile(io, .{ .sub_path = "greet.html", .data = "Hello {{ name }}" });
+
+    var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const root_len = try tmp.dir.realPath(io, &path_buf);
+    const root = try allocator.dupe(u8, path_buf[0..root_len]);
+    defer allocator.free(root);
+
+    var engine = template.Engine.init(allocator, root);
+    defer engine.deinit();
+
+    var ctx = newCtx(allocator);
+    defer freeCtx(&ctx);
+    ctx.io = io;
+    try ctx.setLocal("name", "Ada");
+
+    try engine.render(&ctx, "greet.html");
+    try std.testing.expectEqualStrings("Hello Ada", ctx.response.body.items);
+}
+
 test "cors omits unknown origins" {
     const allocator = std.testing.allocator;
     const middleware = try cors.init(allocator, .{ .origins = &.{"https://example.com"} });

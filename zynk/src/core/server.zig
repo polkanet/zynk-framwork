@@ -235,6 +235,7 @@ pub const Server = struct {
             defer ctx.request.params.deinit();
             defer ctx.response.deinit();
 
+            ctx.io = io;
             ctx.raw_request = @constCast(&request);
             ctx.request = .{
                 .method = method,

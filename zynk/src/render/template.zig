@@ -6,6 +6,9 @@ const Context = context.Context;
 allocator: std.mem.Allocator,
 templates: std.StringHashMap([]const u8),
 dir: []const u8,
+/// I/O implementation used to read template files. `render` takes it from
+/// the context when unset; direct `load` calls need it to be set.
+io: ?std.Io = null,
 
 pub const Engine = @This();
 
@@ -23,16 +26,24 @@ pub fn deinit(self: *Engine) void {
     self.templates.deinit();
 }
 
+/// Sets the I/O implementation used to read template files.
+pub fn setIo(self: *Engine, io: std.Io) void {
+    self.io = io;
+}
+
 pub fn load(self: *Engine, name: []const u8) ![]const u8 {
+    const io = self.io orelse return error.IoNotAvailable;
+    return self.loadWithIo(io, name);
+}
+
+fn loadWithIo(self: *Engine, io: std.Io, name: []const u8) ![]const u8 {
     if (self.templates.get(name)) |cached| return cached;
     const path = try std.fs.path.join(self.allocator, &.{ self.dir, name });
     defer self.allocator.free(path);
-    const file = std.fs.cwd().openFile(path, .{}) catch |err| {
+    const content = std.Io.Dir.cwd().readFileAlloc(io, path, self.allocator, .limited(1_000_000)) catch |err| {
         std.debug.print("Template not found: {s} ({})\n", .{ path, err });
         return error.TemplateNotFound;
     };
-    defer file.close();
-    const content = try file.readToEndAlloc(self.allocator, 1_000_000);
     try self.templates.put(name, content);
     return content;
 }
@@ -50,15 +61,18 @@ pub fn renderVars(self: *Engine, ctx: *Context, name: []const u8, vars: []const 
 }
 
 pub fn render(self: *Engine, ctx: *Context, name: []const u8) !void {
-    const source = try self.load(name);
+    // Prefer the engine's own Io; otherwise borrow the request's, which is
+    // only valid for the duration of this call.
+    const io = self.io orelse ctx.io orelse return error.IoNotAvailable;
+    const source = try self.loadWithIo(io, name);
     var result: std.ArrayList(u8) = .empty;
     defer result.deinit(self.allocator);
-    try self.renderTemplate(&result, source, ctx);
+    try self.renderTemplate(&result, source, ctx, io);
     try ctx.response.body.appendSlice(self.allocator, result.items);
     _ = try ctx.response.contentType("text/html; charset=utf-8");
 }
 
-fn renderTemplate(self: *Engine, dest: *std.ArrayList(u8), source: []const u8, ctx: *Context) !void {
+fn renderTemplate(self: *Engine, dest: *std.ArrayList(u8), source: []const u8, ctx: *Context, io: std.Io) anyerror!void {
     var pos: usize = 0;
     while (pos < source.len) {
         const var_start = std.mem.indexOfPos(u8, source, pos, "{{");
@@ -91,23 +105,23 @@ fn renderTemplate(self: *Engine, dest: *std.ArrayList(u8), source: []const u8, c
                 const cond_true = self.evalCondition(cond, ctx);
                 if (cond_true) {
                     const src = source[pos .. pos + (else_pos orelse (endif - pos))];
-                    try self.renderTemplate(dest, src, ctx);
+                    try self.renderTemplate(dest, src, ctx, io);
                 } else if (else_pos) |ep| {
                     const src = source[pos + ep + "{% else %}".len .. endif];
-                    try self.renderTemplate(dest, src, ctx);
+                    try self.renderTemplate(dest, src, ctx, io);
                 }
                 pos = endif + "{% endif %}".len;
             } else if (std.mem.startsWith(u8, tag, "include ")) {
                 const inc = std.mem.trim(u8, tag["include ".len..], "\" \t'");
-                const src = try self.load(inc);
-                try self.renderTemplate(dest, src, ctx);
+                const src = try self.loadWithIo(io, inc);
+                try self.renderTemplate(dest, src, ctx, io);
             } else if (std.mem.startsWith(u8, tag, "block ")) {
                 const end = findBlockEnd(source, pos, "block") orelse {
                     try dest.appendSlice(self.allocator, source[next..]);
                     break;
                 };
                 const src = source[pos..end];
-                try self.renderTemplate(dest, src, ctx);
+                try self.renderTemplate(dest, src, ctx, io);
                 pos = end + "{% endblock %}".len;
             } else if (std.mem.startsWith(u8, tag, "for ")) {
                 const end = findBlockEnd(source, pos, "for") orelse {
@@ -115,7 +129,7 @@ fn renderTemplate(self: *Engine, dest: *std.ArrayList(u8), source: []const u8, c
                     break;
                 };
                 const inner = source[pos..end];
-                try self.renderFor(dest, tag["for ".len..], inner, ctx);
+                try self.renderFor(dest, tag["for ".len..], inner, ctx, io);
                 pos = end + "{% endfor %}".len;
             }
         }
@@ -193,7 +207,7 @@ fn findBlockEnd(source: []const u8, start: usize, tag: []const u8) ?usize {
     return null;
 }
 
-fn renderFor(self: *Engine, dest: *std.ArrayList(u8), tag: []const u8, inner: []const u8, ctx: *Context) !void {
+fn renderFor(self: *Engine, dest: *std.ArrayList(u8), tag: []const u8, inner: []const u8, ctx: *Context, io: std.Io) anyerror!void {
     const in_pos = std.mem.indexOf(u8, tag, " in ") orelse return;
     const var_name = std.mem.trim(u8, tag[0..in_pos], " \t");
     const collection_expr = std.mem.trim(u8, tag[in_pos + 4 ..], " \t");
@@ -204,7 +218,7 @@ fn renderFor(self: *Engine, dest: *std.ArrayList(u8), tag: []const u8, inner: []
         ctx.request.query.get(collection_expr) orelse {
         if (else_pos) |ep| {
             const else_src = inner[ep + "{% else %}".len ..];
-            try self.renderTemplate(dest, else_src, ctx);
+            try self.renderTemplate(dest, else_src, ctx, io);
         }
         return;
     };
@@ -212,7 +226,7 @@ fn renderFor(self: *Engine, dest: *std.ArrayList(u8), tag: []const u8, inner: []
     if (raw.len == 0) {
         if (else_pos) |ep| {
             const else_src = inner[ep + "{% else %}".len ..];
-            try self.renderTemplate(dest, else_src, ctx);
+            try self.renderTemplate(dest, else_src, ctx, io);
         }
         return;
     }
@@ -221,9 +235,9 @@ fn renderFor(self: *Engine, dest: *std.ArrayList(u8), tag: []const u8, inner: []
     var it = std.mem.splitScalar(u8, raw, ',');
     while (it.next()) |item| {
         const trimmed = std.mem.trim(u8, item, " \t");
-        const prev = try ctx.request.params.get(var_name);
+        const prev = ctx.request.params.get(var_name);
         try ctx.request.params.put(var_name, trimmed);
-        try self.renderTemplate(dest, loop_src, ctx);
+        try self.renderTemplate(dest, loop_src, ctx, io);
         if (prev) |p| {
             try ctx.request.params.put(var_name, p);
         } else {

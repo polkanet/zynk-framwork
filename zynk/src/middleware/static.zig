@@ -71,28 +71,27 @@ fn destroy(state: ?*anyopaque) void {
 }
 
 fn serveFile(ctx: *Context, root: []const u8, rel: []const u8, max_body: usize) bool {
+    const io = ctx.io orelse return false;
     const path = std.fs.path.join(ctx.allocator, &.{ root, rel }) catch return false;
     defer ctx.allocator.free(path);
 
-    const file = std.fs.cwd().openFile(path, .{}) catch return false;
-    defer file.close();
-
-    const stat = file.stat() catch return false;
+    const dir = std.Io.Dir.cwd();
+    const stat = dir.statFile(io, path, .{}) catch return false;
     if (stat.kind != .file) return false;
     if (stat.size > max_body) return false;
 
-    const content = file.readToEndAlloc(ctx.allocator, max_body) catch return false;
+    const content = dir.readFileAlloc(io, path, ctx.allocator, .limited64(stat.size +| 1)) catch return false;
+    defer ctx.allocator.free(content);
+
     const ext = std.fs.path.extension(path);
-    const mime = mimeType(ext);
-    ctx.response.contentType(mime) catch {};
-    ctx.response.body.appendSlice(ctx.allocator, content) catch {};
-    ctx.allocator.free(content);
+    _ = ctx.response.contentType(mimeType(ext)) catch return false;
+    ctx.response.body.appendSlice(ctx.allocator, content) catch return false;
     return true;
 }
 
 fn sanitizePath(allocator: std.mem.Allocator, path: []const u8) ![]const u8 {
-    var result = std.ArrayList(u8).init(allocator);
-    defer result.deinit();
+    var result: std.ArrayList(u8) = .empty;
+    defer result.deinit(allocator);
 
     var it = std.mem.splitScalar(u8, path, '/');
     var first = true;
@@ -105,11 +104,11 @@ fn sanitizePath(allocator: std.mem.Allocator, path: []const u8) ![]const u8 {
             }
             continue;
         }
-        if (!first) try result.append('/');
-        try result.appendSlice(seg);
+        if (!first) try result.append(allocator, '/');
+        try result.appendSlice(allocator, seg);
         first = false;
     }
-    return result.toOwnedSlice();
+    return result.toOwnedSlice(allocator);
 }
 
 fn mimeType(ext: []const u8) []const u8 {

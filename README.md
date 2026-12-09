@@ -85,6 +85,8 @@ fn index(ctx: *zynk.Context) !void {
   created with the app's allocator and freed by `App.deinit`
 - Custom `notFound` and `onError` handlers
 - JSON responses (`ctx.json`) and JSON/form request bodies
+- File helpers on `std.Io.Dir`: `ctx.sendFile`, the static-file middleware and the template
+  loader (the server supplies the `Io` implementation through `Context.io`)
 - SSR template engine with `{% if %}`, `{% for %}`, `{% include %}`, `{% block %}` and HTML escaping
 - WebSocket upgrade
 - JWT signing/verification, sessions and `requireAuth`
@@ -95,8 +97,6 @@ fn index(ctx: *zynk.Context) !void {
 
 - No database driver yet: `Database.connect` records a URL, `query`/`exec` return
   `error.DriverNotImplemented`.
-- File helpers (`ctx.sendFile`, the static middleware and the template engine's loader) still use
-  the pre-0.17 `std.fs` API and need porting to `std.Io.Dir` before they can be used.
 - WebSocket sessions are detached threads and are not tracked for shutdown.
 - `app.stop()` closes the listening socket, but no signal handler is installed, so Ctrl+C ends the
   process without draining in-flight requests.

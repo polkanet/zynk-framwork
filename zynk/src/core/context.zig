@@ -39,6 +39,10 @@ pub const Context = struct {
     mw_index: usize = 0,
     mw_list: []const Middleware = &.{},
     mw_handler: ?Handler = null,
+    /// I/O implementation used by the file helpers. The server sets this on
+    /// every request; code that builds a context by hand must set it before
+    /// calling `sendFile`.
+    io: ?std.Io = null,
     raw_request: ?*anyopaque = null,
     ws_upgrade: bool = false,
     ws_state: ?*anyopaque = null,
@@ -158,21 +162,26 @@ pub const Context = struct {
         return map;
     }
 
+    /// Sends a file, inferring the content type from its extension.
+    ///
+    /// Requires `Context.io` to be set (the server does this for every
+    /// request). Files larger than 10 MiB are rejected.
     pub fn sendFile(self: *Context, path: []const u8) !void {
-        const file = try std.fs.cwd().openFile(path, .{});
-        defer file.close();
-        const content = try file.readToEndAlloc(self.allocator, 10 * 1024 * 1024);
-        defer self.allocator.free(content);
-        const ext = std.fs.path.extension(path);
-        _ = try self.response.contentType(mimeTypeFromExt(ext));
-        try self.response.body.appendSlice(self.allocator, content);
+        return self.sendFileWithMax(path, 10 * 1024 * 1024);
     }
 
+    /// Same as `sendFile`, but rejects files larger than `max_size`.
     pub fn sendFileWithMax(self: *Context, path: []const u8, max_size: usize) !void {
-        const file = try std.fs.cwd().openFile(path, .{});
-        defer file.close();
-        const content = try file.readToEndAlloc(self.allocator, max_size);
+        const io = self.io orelse return error.IoNotAvailable;
+        const dir = std.Io.Dir.cwd();
+
+        const stat = try dir.statFile(io, path, .{});
+        if (stat.kind != .file) return error.NotAFile;
+        if (stat.size > max_size) return error.FileTooBig;
+
+        const content = try dir.readFileAlloc(io, path, self.allocator, .limited64(stat.size +| 1));
         defer self.allocator.free(content);
+
         const ext = std.fs.path.extension(path);
         _ = try self.response.contentType(mimeTypeFromExt(ext));
         try self.response.body.appendSlice(self.allocator, content);
